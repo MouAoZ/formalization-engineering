@@ -1,0 +1,3188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>从一篇论文到一个形式化工程 · Weil II 多 Agent 工程复盘</title>
+<style>
+:root {
+  --bg: #fafaf6;
+  --surface: #ffffff;
+  --surface-soft: #f2f6f4;
+  --dark: #0f292e;
+  --dark-2: #16363d;
+  --dark-3: #1d454d;
+  --ink: #132c30;
+  --body: #324a4f;
+  --muted: #5c7579;
+  --line: #d4e0dc;
+  --teal: #0b6e5b;
+  --teal-soft: #e3f3ed;
+  --teal-bright: #8ee0c4;
+  --hot: #cf5224;
+  --hot-soft: #fdf0ea;
+  --gold: #c68616;
+  --gold-soft: #fcf6e6;
+  --mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --head: 60px;
+}
+
+* { box-sizing: border-box; }
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--head) + 20px);
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--body);
+  font-size: 16.5px;
+}
+html.stage-big { font-size: 20px; }
+body { margin: 0; line-height: 1.72; overflow-wrap: anywhere; }
+body:has(dialog[open]) { overflow: hidden; }
+h1, h2, h3, h4, b, strong { color: var(--ink); font-weight: 680; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.32; }
+p { margin: 0; }
+p + p { margin-top: .7em; }
+a { color: var(--teal); text-decoration: none; }
+a:hover { color: var(--hot); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+code, pre, kbd { font-family: var(--mono); }
+code { font-size: .88em; background: #e9f2ee; color: #095849; padding: .08em .34em; border-radius: 4px; }
+:focus-visible { outline: 3px solid #e3823b; outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: clamp(18px, 4vw, 48px); }
+
+/* Top bar */
+#topbar {
+  position: sticky; top: 0; z-index: 40;
+  height: var(--head);
+  background: rgba(250, 250, 246, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.tb-inner {
+  height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.brand-mark {
+  width: 28px; height: 28px; border-radius: 7px;
+  background: var(--dark); color: var(--teal-bright);
+  display: grid; place-items: center; font: 700 13px var(--mono);
+}
+.brand b { font-size: 1rem; letter-spacing: -.01em; }
+.brand span { font-size: .82rem; color: var(--muted); border-left: 1px solid var(--line); padding-left: 10px; }
+
+.act-pills { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+.act-pills::-webkit-scrollbar { display: none; }
+.act-pills a {
+  font: 600 .78rem var(--mono);
+  color: var(--muted);
+  padding: 5px 9px; border-radius: 6px;
+  white-space: nowrap; transition: background .15s, color .15s;
+}
+.act-pills a:hover { background: var(--teal-soft); color: var(--teal); }
+.act-pills a[aria-current="location"] { background: var(--dark); color: var(--teal-bright); }
+
+.tb-tools { display: flex; align-items: center; gap: 6px; }
+.tb-tools button {
+  font-size: .8rem; font-weight: 600; color: var(--ink);
+  padding: 6px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface);
+  white-space: nowrap; transition: .15s;
+}
+.tb-tools button:hover, .tb-tools button[aria-pressed="true"] {
+  background: var(--teal-soft); border-color: var(--teal); color: var(--teal);
+}
+.tb-tools kbd { font-size: .72rem; color: var(--muted); margin-left: 4px; }
+#scroll-progress {
+  height: 3px; background: linear-gradient(90deg, var(--teal), var(--hot));
+  transform-origin: left; transform: scaleX(0);
+}
+
+/* Hero */
+.hero {
+  background: linear-gradient(155deg, #0d2428 0%, #14353b 58%, #102a30 100%);
+  color: #dbece7;
+  padding: 46px 0 34px;
+  border-bottom: 3px solid var(--teal);
+}
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, .92fr); gap: 32px; align-items: center; }
+.kicker {
+  display: inline-flex; align-items: center; gap: 10px;
+  font: 600 .78rem var(--mono); letter-spacing: .09em; color: var(--teal-bright);
+}
+.kicker i { width: 24px; height: 2px; background: #ee9663; display: inline-block; }
+.hero h1 {
+  font-size: clamp(2.1rem, 4vw, 3.35rem);
+  color: #fffef9; margin: .34em 0 .35em; letter-spacing: -.01em;
+}
+.hero h1 em { color: var(--teal-bright); font-style: normal; }
+.hero-sub { font-size: 1.02rem; color: #cde2dd; line-height: 1.75; }
+.hero-sub b { color: #fff; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.btn-primary {
+  background: var(--teal-bright); color: #0b2427; font-weight: 700;
+  padding: 10px 18px; border-radius: 8px; font-size: .9rem;
+}
+.btn-primary:hover { background: #f8bc8c; color: #0b2427; }
+.btn-ghost {
+  border: 1px solid rgba(154, 224, 198, 0.36); color: #e8faf4;
+  padding: 10px 16px; border-radius: 8px; font-size: .88rem; font-weight: 560;
+}
+.btn-ghost:hover { border-color: #f8bc8c; color: #f8bc8c; }
+
+.hero-card {
+  background: rgba(8, 22, 25, 0.72);
+  border: 1px solid rgba(142, 224, 196, 0.24);
+  border-radius: 14px; padding: 18px 20px;
+}
+.hc-head { display: flex; justify-content: space-between; align-items: center; font-size: .78rem; color: var(--teal-bright); margin-bottom: 14px; }
+.hc-head code { background: rgba(142, 224, 196, 0.14); color: #d8f8ec; }
+.hc-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.hc-metrics > div {
+  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px; padding: 10px 12px;
+}
+.hc-metrics b { display: block; font: 700 1.25rem/1.25 var(--mono); color: #fffef7; }
+.hc-metrics span { font-size: .74rem; color: #a7cbc3; }
+.hc-q {
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(142, 224, 196, 0.28);
+  font-size: .88rem; color: #f9c89f; font-weight: 550;
+}
+
+/* 4+1 Coordinate System Strip */
+.coord-bar {
+  margin-top: 30px;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--body);
+  border-radius: 14px; padding: 18px 20px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
+}
+.coord-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.coord-head strong { font-size: .95rem; margin-left: 8px; }
+.coord-hint { font-size: .8rem; color: var(--muted); }
+.tag-pill {
+  display: inline-block; font: 700 .72rem var(--mono); letter-spacing: .04em;
+  background: var(--teal-soft); color: var(--teal); padding: 3px 9px; border-radius: 99px;
+}
+.coord-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.coord-tabs button {
+  text-align: left; padding: 10px 12px; border-radius: 9px;
+  border: 1.5px solid var(--line); background: var(--surface-soft);
+  transition: .15s;
+}
+.coord-tabs button span { font: 700 .72rem var(--mono); color: var(--muted); display: block; }
+.coord-tabs button b { display: block; font-size: .9rem; margin-top: 1px; }
+.coord-tabs button small { font-size: .72rem; color: var(--muted); }
+.coord-tabs button:hover { border-color: var(--teal); }
+.coord-tabs button[aria-selected="true"] { background: var(--dark); border-color: var(--dark); }
+.coord-tabs button[aria-selected="true"] b { color: #fff; }
+.coord-tabs button[aria-selected="true"] span,
+.coord-tabs button[aria-selected="true"] small { color: var(--teal-bright); }
+.coord-tabs button.coord-human[aria-selected="true"] { background: var(--hot); border-color: var(--hot); }
+.coord-tabs button.coord-human[aria-selected="true"] span,
+.coord-tabs button.coord-human[aria-selected="true"] small { color: #ffe3d3; }
+
+.coord-panels { margin-top: 12px; padding: 12px 14px; background: var(--surface-soft); border-radius: 9px; border-left: 4px solid var(--teal); }
+.coord-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.coord-panel label { display: block; font: 700 .75rem var(--mono); color: var(--teal); margin-bottom: 3px; }
+.coord-panel p { font-size: .9rem; }
+
+/* Main Sections */
+main { padding-bottom: 72px; }
+.act { padding: 56px 0 12px; }
+.act + .act { border-top: 1px solid var(--line); margin-top: 40px; }
+.act-eyebrow {
+  display: flex; align-items: center; gap: 10px;
+  font: 600 .8rem var(--mono); color: var(--teal); letter-spacing: .06em; margin-bottom: 8px;
+}
+.act-eyebrow span {
+  background: var(--dark); color: var(--teal-bright); padding: 2px 9px; border-radius: 5px;
+}
+.act h2 { font-size: clamp(1.65rem, 2.7vw, 2.25rem); margin-bottom: 10px; }
+.act-lead { font-size: 1.05rem; color: var(--body); max-width: 82ch; margin-bottom: 24px; }
+
+/* Reusable Object Stage Frame */
+.object-stage {
+  background: var(--surface);
+  border: 1px solid #c5d6d0;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgba(15, 41, 46, 0.05);
+  margin: 22px 0;
+}
+.stage-bar {
+  background: var(--dark); color: #e2f2ee;
+  padding: 12px 18px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+}
+.stage-title { font-weight: 650; font-size: .92rem; }
+.stage-title code { background: rgba(142, 224, 196, 0.16); color: var(--teal-bright); }
+.stage-tip { font-size: .8rem; color: #a7cbc2; }
+.stage-actions { display: flex; gap: 8px; }
+.stage-actions button {
+  font-size: .78rem; font-weight: 600; padding: 5px 11px; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12); color: #fff;
+}
+.stage-actions button:hover { background: var(--teal-bright); color: var(--dark); }
+
+/* ACT 1: Workbench */
+.wb-layout { display: grid; grid-template-columns: 1.15fr .95fr; gap: 0; border-bottom: 1px solid var(--line); }
+.wb-diagram {
+  padding: 22px; background: radial-gradient(#5c8a7a22 1px, transparent 1px) 0 0 / 16px 16px, #f6faf8;
+  display: grid; grid-template-columns: 1fr auto 1.15fr auto 1fr; gap: 12px 8px; align-items: center;
+}
+.wb-node {
+  background: #fff; border: 1.8px solid #9ab9b1; border-radius: 10px;
+  padding: 11px 12px; text-align: left; transition: .15s;
+  box-shadow: 0 2px 0 rgba(15, 41, 46, 0.08);
+}
+.wb-node em { font: 700 .7rem var(--mono); color: var(--muted); display: block; font-style: normal; }
+.wb-node b { display: block; font-size: .92rem; margin: 2px 0; }
+.wb-node span { display: block; font-size: .76rem; color: var(--muted); line-height: 1.35; }
+.wb-node:hover { border-color: var(--hot); transform: translateY(-1px); }
+.wb-node[aria-selected="true"] { background: var(--teal); border-color: var(--teal); color: #fff; }
+.wb-node[aria-selected="true"] b, .wb-node[aria-selected="true"] em, .wb-node[aria-selected="true"] span { color: #fff; }
+.wb-node[aria-selected="true"] em { opacity: .82; }
+.wb-link { font: 600 .72rem var(--mono); color: var(--teal); text-align: center; white-space: nowrap; }
+.wb-harness { grid-column: 1 / 3; }
+.wb-paper { grid-column: 3 / 4; }
+.wb-friend { grid-column: 4 / 6; }
+
+.wb-inspector { padding: 20px 22px; background: #fff; border-left: 1px solid var(--line); }
+.wbd-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.wbd-head b { font-size: 1.05rem; }
+.wbd-head span { font-size: .78rem; color: var(--teal); font-weight: 600; }
+.wbd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.wbd-pair > div { background: var(--surface-soft); padding: 10px 12px; border-radius: 8px; }
+.wbd-pair label { font: 700 .72rem var(--mono); color: var(--teal); display: block; margin-bottom: 3px; }
+.wbd-pair p { font-size: .86rem; }
+.wbd-checks { margin: 0; padding-left: 18px; font-size: .88rem; }
+.wbd-checks li + li { margin-top: 5px; }
+
+.act1-triad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 18px; background: var(--surface-soft); }
+.tri-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.tri-tag { font: 700 .72rem var(--mono); color: var(--teal); margin-bottom: 4px; }
+.tri-card h4 { font-size: .98rem; margin-bottom: 8px; }
+.tri-card p { font-size: .86rem; }
+.tri-warn { border-left: 4px solid var(--hot); }
+.tri-warn .tri-tag { color: var(--hot); }
+.tri-punch { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e7c1b1; color: var(--ink); }
+.tri-bomb { border-left: 4px solid var(--gold); background: #fffdf8; }
+.tri-bomb .tri-tag { color: var(--gold); }
+.four-obj { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.four-obj span { background: var(--teal-soft); padding: 6px 8px; border-radius: 6px; font-size: .78rem; }
+.four-obj b { display: block; font-size: .84rem; color: var(--teal); }
+.bomb-calc { background: var(--gold-soft); padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; }
+.bomb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .82rem; margin-bottom: 6px; }
+.bomb-row input { width: 110px; accent-color: var(--hot); }
+.bomb-out { font-size: .83rem; }
+.bomb-out strong { font: 700 1.35rem var(--mono); color: var(--hot); margin: 0 4px; }
+
+/* ACT 2: Minimal Pipe + Lean Code */
+.mini-pipe {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px 18px; margin-bottom: 20px;
+}
+.mp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+.mp-head span { font-size: .82rem; color: var(--muted); }
+.pipe-steps {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+}
+.pipe-steps li {
+  background: var(--surface-soft); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; font-size: .82rem; line-height: 1.45;
+}
+.pipe-steps b { font: 700 .72rem var(--mono); color: var(--teal); display: block; }
+
+.math-banner {
+  background: #edf6f2; border-bottom: 1px solid var(--line);
+  padding: 16px 20px;
+}
+.mb-label { font: 700 .78rem var(--mono); color: var(--teal); margin-bottom: 4px; }
+.mb-formula {
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid #c7ddd4;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .95rem;
+}
+.mb-formula span { font-size: .82rem; color: var(--muted); }
+.mb-formula code { font-size: .96rem; background: #fff; border: 1px solid #c3dbd2; padding: 2px 8px; }
+.mb-formula b { color: var(--hot); font-size: 1.15rem; }
+.mb-idea { margin-top: 8px; font-size: .86rem; color: var(--body); }
+
+.lean-nav {
+  position: sticky; top: var(--head); z-index: 10;
+  background: #e3f0ea; border-bottom: 1px solid #c2d9cf;
+  padding: 8px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .82rem;
+}
+.lean-nav a { padding: 3px 9px; border-radius: 6px; font-weight: 600; color: var(--dark); }
+.lean-nav a:hover { background: #fff; color: var(--teal); }
+.ln-hint { margin-left: auto; font-size: .78rem; color: var(--muted); }
+
+.lp-head {
+  background: var(--dark-2); color: var(--teal-bright);
+  padding: 9px 16px; font-size: .86rem; font-weight: 650;
+  display: flex; align-items: center; gap: 10px;
+}
+.lp-head span { font-family: var(--mono); background: rgba(142, 224, 196, 0.16); padding: 1px 7px; border-radius: 4px; }
+
+.lean-block { border-bottom: 1px solid var(--line); }
+.lean-block summary {
+  list-style: none; cursor: pointer;
+  display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(220px, 1fr);
+}
+.lean-block summary::-webkit-details-marker { display: none; }
+.lb-code {
+  background: #132c31; color: #eef7f4; font: .8rem/1.68 var(--mono);
+  padding: 11px 12px 11px 0; border-right: 1px solid #294c52;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.lean-block[open] > summary .lb-code, .lean-block > summary:hover .lb-code {
+  background: #1a3a40; box-shadow: inset 4px 0 var(--hot);
+}
+.cline { display: grid; grid-template-columns: 3.1em minmax(0, 1fr); }
+.cline i { font-style: normal; text-align: right; padding-right: .9em; color: #84a8a9; user-select: none; }
+.cline > span { white-space: pre-wrap; }
+.lk1 { color: #ffba82; }
+.lk2 { color: #f2b4da; }
+.lk3 { color: #8decd8; }
+
+.lb-sum {
+  background: #f2f8f5; padding: 11px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: .85rem; color: var(--ink);
+}
+.lean-block[open] > summary .lb-sum, .lean-block > summary:hover .lb-sum { background: #d9efe5; }
+.lb-toggle:after { content: "+"; font: 600 1.15rem var(--mono); color: var(--teal); }
+.lean-block[open] .lb-toggle:after { content: "−"; color: var(--hot); }
+
+.tr-table { background: #fff; }
+.tr-row {
+  display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 56%);
+  border-top: 1px solid #e3ece8;
+}
+.tr-row:hover { background: #fffaf2; }
+.tr-code {
+  padding: 9px 14px; background: #f5faf7; border-right: 1px solid #e3ece8;
+  display: flex; align-items: center;
+}
+.tr-code code { background: none; padding: 0; font-size: .82rem; line-height: 1.55; color: #0e3b37; }
+.tr-code .lk1 { color: #9c3814; font-weight: 650; }
+.tr-code .lk2 { color: #862f58; font-weight: 650; }
+.tr-code .lk3 { color: #086857; font-weight: 650; }
+.tr-zh { padding: 9px 16px; font-size: .88rem; color: var(--ink); display: flex; align-items: center; }
+.tr-extra {
+  padding: 8px 16px; background: #faf8f2; border-top: 1px dashed #dfd6c3;
+  font-size: .82rem; color: #5e4b34;
+}
+.tr-extra span { font: 700 .72rem var(--mono); color: var(--gold); margin-right: 8px; }
+
+.lean-foot {
+  padding: 12px 18px; background: var(--surface-soft); font-size: .8rem; color: var(--muted);
+}
+.raw-src { margin-top: 8px; }
+.raw-src summary { cursor: pointer; font-weight: 650; color: var(--teal); }
+.raw-src pre {
+  margin-top: 8px; padding: 14px; background: #132c31; color: #e8f5f0;
+  border-radius: 8px; overflow: auto; font-size: .78rem; line-height: 1.65;
+}
+
+.act2-bottom { display: grid; grid-template-columns: 1fr; gap: 18px; margin-top: 20px; }
+.semantic-box, .doc-life {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px;
+}
+.sb-tag { font: 700 .74rem var(--mono); color: var(--hot); margin-bottom: 5px; }
+.semantic-box h3, .doc-life h3 { font-size: 1.06rem; margin-bottom: 10px; }
+.sem-def {
+  margin: 8px 0; padding: 10px 12px; background: #132c31; color: #9decd8;
+  border-radius: 8px; font-size: .78rem; line-height: 1.55; overflow-x: auto;
+  border-left: 3px solid var(--hot);
+}
+.sem-why { font-size: .86rem; color: var(--body); }
+.sem-calc { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.sem-calc > div { background: var(--surface-soft); padding: 10px 12px; border-radius: 8px; font-size: .84rem; }
+.sem-calc b { display: block; color: var(--teal); margin-bottom: 3px; }
+.sem-cmd { background: var(--dark); padding: 10px 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 3px; }
+.sem-cmd code { background: none; color: var(--teal-bright); padding: 0; font-size: .8rem; }
+
+.dl-title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.dl-title-row h3 { margin-bottom: 0; }
+.dir-tabs { display: flex; gap: 5px; }
+.dir-tabs button {
+  font-size: .76rem; font-weight: 650; padding: 4px 10px; border-radius: 6px;
+  background: var(--surface-soft); border: 1px solid var(--line); color: var(--ink);
+}
+.dir-tabs button[aria-selected="true"] { background: var(--dark); border-color: var(--dark); color: var(--teal-bright); }
+.tree-split { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 1.35fr); gap: 16px; align-items: stretch; }
+.dir-panels { display: flex; }
+.dir-tree {
+  flex: 1;
+  margin: 0; padding: 14px 16px; background: #132c31; color: #e4f4ee;
+  border-radius: 9px; font-size: .79rem; line-height: 1.66; overflow: auto;
+}
+.dt-h { color: #ffba86; font-weight: 650; }
+.dt-c { color: #84b4ac; }
+.life-list { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.life-list > div {
+  background: var(--surface-soft); padding: 10px 14px; border-radius: 8px; font-size: .86rem;
+  display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 3px 12px; align-items: baseline;
+}
+.life-list b { color: var(--teal); white-space: nowrap; }
+.life-list em { grid-column: 2; font-style: normal; font-size: .79rem; color: var(--hot); }
+.doc-warn { margin-top: 10px; font-size: .83rem; padding: 8px 10px; background: var(--hot-soft); border-radius: 7px; color: #6c2d15; }
+
+/* ACT 3: Scale Shock Wall */
+.scale-wall {
+  background: linear-gradient(155deg, #10282c, #17373e);
+  color: #e4f3ef; border-radius: 16px; padding: 24px 26px; margin-bottom: 22px;
+}
+.sw-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; margin-bottom: 18px; }
+.sw-badge { display: inline-block; font: 700 .74rem var(--mono); background: var(--hot); color: #fff; padding: 3px 10px; border-radius: 99px; margin-bottom: 6px; }
+.sw-header h3 { color: #fff; font-size: 1.35rem; }
+.sw-src { font-size: .78rem; color: #9fc2ba; }
+.sw-src code { background: rgba(255,255,255,.1); color: var(--teal-bright); }
+
+.sw-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.sw-card {
+  background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(142, 224, 196, 0.18);
+  border-radius: 12px; padding: 15px 16px;
+}
+.sw-accent { background: rgba(207, 82, 36, 0.18); border-color: rgba(247, 152, 108, 0.48); }
+.sw-num { font: 700 1.65rem/1.2 var(--mono); color: #fff; }
+.sw-accent .sw-num { color: #ffba86; }
+.sw-num span { font-size: .9rem; font-weight: 500; color: #bce2d7; }
+.sw-lbl { font-size: .84rem; font-weight: 650; color: var(--teal-bright); margin: 4px 0 8px; }
+.sw-card p { font-size: .8rem; color: #cde2dc; line-height: 1.55; }
+.sw-card b { color: #fff; }
+.cov-bar { height: 7px; background: rgba(255,255,255,.15); border-radius: 99px; overflow: hidden; margin-bottom: 7px; }
+.cov-bar i { display: block; height: 100%; background: var(--teal-bright); }
+
+.scale-shift {
+  margin-top: 16px; padding: 14px 18px;
+  background: rgba(0, 0, 0, 0.28); border-radius: 10px;
+  display: grid; grid-template-columns: 1fr auto 1.3fr; gap: 14px; align-items: center;
+}
+.scale-shift span { display: block; font: 700 .72rem var(--mono); color: #9cc6bc; }
+.scale-shift b { font-size: 1.05rem; color: #fff; }
+.scale-shift small { display: block; font-size: .78rem; color: #b8d7cf; }
+.ss-arrow { font: 700 .88rem var(--mono); color: #ffba86; }
+.ss-right b { color: #ffba86; }
+
+.exp-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-soft); border-bottom: 1px solid var(--line); }
+.exp-tabs button {
+  padding: 13px 16px; text-align: left; border-right: 1px solid var(--line); transition: .15s;
+}
+.exp-tabs button:last-child { border-right: 0; }
+.exp-tabs button span { font: 700 .72rem var(--mono); color: var(--hot); display: block; }
+.exp-tabs button b { font-size: .95rem; }
+.exp-tabs button[aria-selected="true"] { background: #fff; box-shadow: inset 0 -3px 0 var(--teal); }
+.exp-body { padding: 18px 20px; }
+.exp-scene { display: grid; grid-template-columns: 1.15fr .95fr; gap: 18px; }
+.es-col label { display: block; font: 700 .74rem var(--mono); color: var(--teal); margin-bottom: 4px; }
+.es-col label + p, .es-col label + ul { margin-bottom: 10px; }
+.es-col ul { margin: 0; padding-left: 18px; font-size: .9rem; }
+.es-out { background: var(--teal-soft); padding: 14px 16px; border-radius: 10px; border-left: 4px solid var(--teal); }
+.es-out h4 { font-size: 1rem; margin-bottom: 6px; }
+.case-quote { font-size: .88rem; background: #faf7f0; padding: 10px 12px; border-left: 3px solid var(--gold); border-radius: 6px; }
+.thesis-quote {
+  margin: 0; padding: 16px 22px; background: #143238; color: #e2f2ee;
+  border-top: 1px solid var(--line);
+}
+.thesis-quote p { font-size: .92rem; color: #c0dbd4; }
+.thesis-quote strong { display: block; font-size: 1.18rem; color: #ffbe8a; margin: 4px 0; }
+.thesis-quote span { font-size: .84rem; color: #9fc7be; }
+
+/* ACT 4: Physical + Interactive Lattice + Dual Libraries */
+.phys-strip { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 15px 18px; margin-bottom: 20px; }
+.ps-label { font: 700 .78rem var(--mono); color: var(--teal); margin-bottom: 10px; }
+.phys-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.phys-grid > div { background: var(--surface-soft); padding: 9px 11px; border-radius: 8px; }
+.phys-grid b { display: block; font-size: .86rem; }
+.phys-grid span { font-size: .78rem; color: var(--muted); }
+
+.lens-bar {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px;
+  background: var(--surface-soft); border-bottom: 1px solid var(--line);
+}
+.lens-bar button {
+  padding: 6px 12px; border-radius: 99px; font-size: .83rem; font-weight: 600;
+  border: 1px solid #b8ccc6; background: #fff; color: var(--ink); transition: .15s;
+}
+.lens-bar button:hover { border-color: var(--hot); color: var(--hot); }
+.lens-bar button[aria-selected="true"] { background: var(--hot); border-color: var(--hot); color: #fff; }
+
+.lattice-wrap { padding: 14px; background: #fbfdfc; overflow-x: auto; }
+#lattice-svg { width: 100%; min-width: 720px; height: auto; display: block; }
+.lat-cols rect { fill: #f1f7f4; stroke: #cfe0da; stroke-width: 1.2; }
+.lat-cols text { fill: #0b6e5b; font: 700 12.5px var(--sans); text-anchor: middle; }
+.lnode rect { fill: #ffffff; stroke: #8fb3aa; stroke-width: 1.5; }
+.lnode text { fill: #132c30; font: 650 13px var(--sans); text-anchor: middle; }
+.lnode text.sub { fill: #557074; font: 400 11px var(--sans); }
+.lnode-shared rect { fill: #e9f6f0; stroke: #0b6e5b; stroke-width: 2; }
+.lnode-end rect { fill: #132f34; stroke: #132f34; }
+.lnode-end text { fill: #ffffff; }
+.lnode-end text.sub { fill: #9adbc6; }
+.lnode-ver rect { fill: #fff7eb; stroke: #c68616; stroke-width: 1.8; }
+
+.le {
+  fill: none; stroke: #a9c0bc; stroke-width: 1.6; opacity: .22;
+  marker-end: url(#arr-dim); transition: opacity .2s, stroke .2s, stroke-width .2s;
+}
+.le.le-active { opacity: 1; stroke: #e06733; stroke-width: 2.8; marker-end: url(#arr-hot); }
+.le.le-dash { stroke-dasharray: 6 4; }
+.le.le-wide.le-active { stroke: #0b6e5b; stroke-width: 3.2; marker-end: url(#arr-teal); }
+.le.le-sem.le-active { stroke-dasharray: 4 4; stroke: #cf5224; stroke-width: 2.6; }
+
+.rel-explain { padding: 14px 18px; background: #fdf4ee; border-top: 1px solid #eed2c2; }
+.rel-explain b { display: block; font-size: .95rem; color: var(--hot); margin-bottom: 3px; }
+.rel-explain p { font-size: .88rem; }
+.rel-compare {
+  display: grid; grid-template-columns: 1fr 1.1fr; gap: 12px; margin-top: 12px;
+}
+.rc-card {
+  background: #fff; border: 1.5px solid #e4d4c8; border-radius: 10px; padding: 10px 12px;
+}
+.rc-lean { border-color: #9ed0be; background: #f7fcfa; }
+.rc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+.rc-head span { font-size: .82rem; font-weight: 700; color: var(--ink); }
+.rc-head small { font-size: .72rem; color: var(--muted); }
+.rc-card svg { width: 100%; height: auto; display: block; }
+.rc-n rect { fill: #fff; stroke: #9bb5ae; stroke-width: 1.4; }
+.rc-n text { fill: #132c30; font: 650 11px var(--sans); text-anchor: middle; }
+.rc-n text.rc-s { fill: #5c7579; font: 400 9.5px var(--sans); }
+.rc-n-hot rect { fill: #fdf0ea; stroke: #cf5224; stroke-width: 1.7; }
+.rc-n-teal rect { fill: #e3f3ed; stroke: #0b6e5b; stroke-width: 1.7; }
+.rc-n-dark rect { fill: #132c31; stroke: #132c31; }
+.rc-n-dark text { fill: #fff; }
+.rc-n-dark text.rc-s { fill: #9adbc6; }
+.rc-e { fill: none; stroke-width: 1.8; }
+.rc-e-hot { stroke: #cf5224; }
+.rc-e-teal { stroke: #0b6e5b; }
+.rc-e-dim { stroke: #7d9a96; stroke-dasharray: 4 3; }
+.rc-note { fill: #9e4520; font: 600 10.5px var(--sans); text-anchor: middle; }
+.rc-note-teal { fill: #0b6e5b; font-weight: 700; }
+
+.dual-libs {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 18px 20px; margin-top: 18px;
+}
+.dl-head h3 { font-size: 1.06rem; margin-top: 6px; margin-bottom: 14px; }
+.dl-grid { display: grid; grid-template-columns: 1fr .85fr 1fr; gap: 14px; align-items: center; }
+.dl-card { border-radius: 10px; padding: 14px 16px; border: 1.5px solid var(--line); }
+.dl-theory { background: #f0f8f5; border-color: #9ed0be; }
+.dl-paper { background: #fcf7f2; border-color: #e6c6b1; }
+.dlc-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.dlc-top b { font-size: 1rem; }
+.dlc-top span { font: 600 .74rem var(--mono); color: var(--muted); }
+.dl-card ul { margin: 0; padding-left: 18px; font-size: .86rem; }
+.dl-card li + li { margin-top: 4px; }
+.dl-flow { display: flex; flex-direction: column; gap: 8px; text-align: center; font-size: .8rem; font-weight: 600; color: var(--teal); }
+.dl-flow > div { background: var(--surface-soft); padding: 7px 10px; border-radius: 8px; }
+.dlf-gate { background: var(--dark) !important; color: var(--teal-bright) !important; }
+
+/* ACT 5: UNIFIED ZOOMABLE WORKFLOW STUDIO */
+.method-banner {
+  background: var(--teal-soft); border-left: 4px solid var(--teal);
+  border-radius: 0 10px 10px 0; padding: 14px 18px; margin-bottom: 20px;
+}
+.mb-kicker { font: 700 .74rem var(--mono); color: var(--teal); }
+.mb-motto { font-size: 1.04rem; font-weight: 680; color: var(--ink); margin: 4px 0 10px; }
+.prop-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.prop-chips span { background: #fff; border: 1px solid #bfd7ce; border-radius: 6px; padding: 3px 9px; font-size: .78rem; }
+.prop-chips b { color: var(--hot); margin-right: 3px; }
+
+.workflow-studio {
+  background: var(--dark);
+  color: #e6f4f0;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 16px 44px rgba(10, 30, 34, 0.22);
+  border: 1px solid #264d54;
+  margin: 22px 0;
+}
+.ws-topbar {
+  background: #0a1e22;
+  padding: 12px 18px;
+  border-bottom: 1px solid #22464d;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+}
+.ws-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ws-badge { font-weight: 700; font-size: .88rem; color: var(--teal-bright); }
+.ws-minimap { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.06); padding: 4px 8px; border-radius: 8px; }
+.ws-minimap i { font-style: normal; color: #5b8287; font-size: .78rem; }
+.ws-minimap button {
+  font: 700 .74rem var(--mono); color: #a7cbc3; padding: 2px 7px; border-radius: 5px;
+}
+.ws-minimap button:hover, .ws-minimap button.mm-active { background: var(--teal-bright); color: var(--dark); }
+.ws-minimap button.mm-hot { border: 1px solid rgba(255, 178, 120, 0.55); color: #ffbe8a; }
+.ws-minimap button.mm-hot.mm-active { background: var(--hot); border-color: var(--hot); color: #fff; }
+
+.ws-zoom-ctrl { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-zoom-ctrl button {
+  font-size: .8rem; font-weight: 600; padding: 6px 12px; border-radius: 7px;
+  background: rgba(255,255,255,.08); color: #cde2dd; border: 1px solid rgba(255,255,255,.12);
+  transition: .16s;
+}
+.ws-zoom-ctrl button:hover { background: rgba(142, 224, 196, 0.2); color: #fff; }
+.ws-zoom-ctrl button[aria-selected="true"] { background: var(--hot); border-color: var(--hot); color: #fff; }
+
+.ws-viewport { padding: 20px; position: relative; min-height: 360px; overflow: hidden; }
+.ws-macro { animation: zoomOutMacro .32s cubic-bezier(.22, 1, .36, 1); }
+.ws-micro { animation: zoomInMicro .34s cubic-bezier(.22, 1, .36, 1); }
+@keyframes zoomInMicro {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes zoomOutMacro {
+  from { opacity: 0; transform: scale(1.07); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.macro-flow {
+  display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding-bottom: 6px;
+}
+.mf-arr { align-self: center; color: #67979a; font-weight: 700; flex-shrink: 0; }
+.mf-node {
+  flex: 1 1 118px; min-width: 112px;
+  background: #16363d; border: 1.5px solid #305c64; border-radius: 10px;
+  padding: 12px 10px; text-align: left; color: #e8f5f1;
+  transition: .16s; display: flex; flex-direction: column; gap: 3px;
+}
+.mf-node:hover { border-color: var(--teal-bright); transform: translateY(-2px); }
+.mf-node[aria-pressed="true"] { background: #1e4d55; border-color: var(--teal-bright); box-shadow: 0 0 0 2px rgba(142, 224, 196, 0.28); }
+.mf-id { font: 700 .69rem var(--mono); color: var(--teal-bright); }
+.mf-node b { font-size: .88rem; color: #fff; }
+.mf-node small { font-size: .74rem; color: #a7ccc4; line-height: 1.35; }
+
+.mf-zoomable { display: flex; flex-direction: column; gap: 5px; flex: 1.1 1 128px; min-width: 124px; }
+.mf-hero-stage { flex: 1.3 1 152px; min-width: 146px; }
+.mf-node-e { border-color: #ef9158; background: linear-gradient(155deg, #2b3532, #1b3f44); }
+.mf-node-e .mf-id { color: #ffba84; }
+.mf-lens-btn {
+  font-size: .74rem; font-weight: 700; padding: 5px 8px; border-radius: 7px;
+  background: rgba(142, 224, 196, 0.16); color: var(--teal-bright); border: 1px dashed rgba(142, 224, 196, 0.48);
+  transition: .15s;
+}
+.mf-lens-btn:hover { background: var(--teal-bright); color: var(--dark); }
+.mf-lens-primary {
+  background: var(--hot); color: #fff; border: 0;
+  box-shadow: 0 4px 14px rgba(207, 82, 36, 0.42);
+}
+.mf-lens-primary:hover { background: #f07645; color: #fff; }
+
+.macro-feedback {
+  margin-top: 14px; padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.25); border: 1px dashed #3d6d74; border-radius: 9px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: .78rem;
+}
+.macro-feedback span { color: #ffbe8a; font-weight: 650; }
+.macro-feedback em {
+  font-style: normal; background: rgba(255,255,255,.07); color: #d5ebe5;
+  padding: 2px 8px; border-radius: 5px;
+}
+
+.stage-inspector {
+  margin-top: 14px; background: #fff; color: var(--body);
+  border-radius: 10px; padding: 15px 18px;
+}
+.si-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.si-head b { font-size: 1rem; color: var(--ink); }
+.si-head span { font-size: .78rem; color: var(--teal); font-weight: 600; }
+.si-8 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.si-8 span { background: var(--surface-soft); padding: 7px 10px; border-radius: 7px; font-size: .8rem; }
+.si-8 b { display: block; color: var(--teal); font-size: .82rem; }
+.si-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.si-3 > div { background: var(--surface-soft); padding: 10px 12px; border-radius: 8px; font-size: .84rem; }
+.si-3 b { display: block; color: var(--teal); margin-bottom: 3px; }
+.inline-zoom {
+  margin-left: 8px; padding: 3px 10px; border-radius: 6px;
+  background: var(--hot); color: #fff; font-size: .8rem; font-weight: 650;
+}
+
+/* Micro Layer E */
+.micro-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+.mh-pill { display: inline-block; font: 700 .72rem var(--mono); background: var(--hot); color: #fff; padding: 2px 9px; border-radius: 99px; margin-bottom: 4px; }
+.micro-head h4 { color: #fff; font-size: 1.05rem; }
+.btn-back-macro {
+  background: var(--teal-bright); color: var(--dark); font-weight: 700;
+  padding: 7px 13px; border-radius: 8px; font-size: .82rem;
+}
+.btn-back-macro:hover { background: #ffbe8a; }
+
+.ml-rail { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
+.ml-arr { align-self: center; color: #79adaf; font-weight: 700; flex-shrink: 0; }
+.ml-step {
+  flex: 1 1 135px; min-width: 132px;
+  background: #16363d; border: 1.5px solid #2f5b63; border-radius: 10px;
+  padding: 11px 11px; display: flex; flex-direction: column; gap: 5px;
+}
+.ml-loop-node { border-color: #46a68d; background: #164044; }
+.ms-num { font: 700 .7rem var(--mono); color: var(--teal-bright); }
+.ml-step b { font-size: .87rem; color: #fff; }
+.ml-step p { font-size: .76rem; color: #bdd8d2; line-height: 1.45; flex: 1; }
+.pin-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.eng-pin {
+  font-size: .72rem; font-weight: 650; padding: 4px 8px; border-radius: 6px;
+  background: rgba(255, 186, 130, 0.14); color: #ffca9e; border: 1px solid rgba(255, 186, 130, 0.42);
+  text-align: left; transition: .15s;
+}
+.eng-pin:hover, .eng-pin[aria-pressed="true"] { background: var(--hot); border-color: var(--hot); color: #fff; }
+
+.ml-gate {
+  margin-top: 12px; background: rgba(0,0,0,.28); border: 1px solid #356068;
+  border-radius: 10px; padding: 12px 14px;
+}
+.mg-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.mg-head b { color: #ffbe8a; font-size: .9rem; }
+.mg-branches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.mg-b { padding: 9px 11px; border-radius: 8px; font-size: .78rem; }
+.mg-b b { display: block; margin-bottom: 3px; font-size: .83rem; }
+.mg-b span { color: #d6eae5; }
+.mg-loop { background: rgba(44, 194, 156, 0.14); border: 1px solid rgba(44, 194, 156, 0.4); }
+.mg-loop b { color: var(--teal-bright); }
+.mg-ok { background: rgba(11, 110, 91, 0.3); border: 1px solid #35a085; }
+.mg-ok b { color: #9df0d2; }
+.mg-warn { background: rgba(207, 82, 36, 0.22); border: 1px solid rgba(242, 130, 82, 0.5); }
+.mg-warn b { color: #ffb996; }
+.mg-up { background: rgba(198, 134, 22, 0.22); border: 1px solid rgba(235, 182, 74, 0.5); }
+.mg-up b { color: #ffe09a; }
+
+.pin-inspector { margin-top: 12px; background: #fff; color: var(--body); border-radius: 10px; padding: 14px 18px; }
+.pi-card b { display: block; color: var(--hot); margin-bottom: 4px; font-size: .94rem; }
+.pi-card p { font-size: .88rem; }
+
+/* Micro Layer C */
+.c-flow { display: flex; flex-direction: column; gap: 12px; }
+.cf-start, .cf-end {
+  background: #173b42; border: 1.5px solid #418782; border-radius: 10px; padding: 12px 16px;
+}
+.cf-start b, .cf-end b { color: var(--teal-bright); display: block; margin-bottom: 3px; }
+.cf-start span, .cf-end span { font-size: .84rem; color: #d5ebe5; }
+.cf-cols { display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; }
+.cf-branch { background: rgba(255,255,255,.05); border: 1px solid #325e66; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.cfb-head { font-weight: 700; font-size: .86rem; color: #ffbe8a; }
+.cf-hit .cfb-head { color: var(--teal-bright); }
+.cfb-opt { background: rgba(0,0,0,.22); padding: 9px 11px; border-radius: 8px; }
+.cfb-opt b { display: block; color: #fff; font-size: .86rem; }
+.cfb-opt span { font-size: .78rem; color: #c4ddd7; }
+.cf-reroute { border: 1px dashed #ef9158; }
+
+/* Story Boxes */
+.story-box {
+  background: var(--surface); border: 1.5px solid #c3d6cf; border-radius: 14px;
+  padding: 20px 22px; margin-top: 22px;
+}
+.story-dark { background: #102a30; color: #e2f2ee; border-color: #29535b; }
+.story-dark h3 { color: #fff; }
+.st-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.st-tag { display: inline-block; font: 700 .73rem var(--mono); color: var(--hot); margin-bottom: 4px; }
+.story-dark .st-tag { color: #ffba86; }
+.st-top h3 { font-size: 1.18rem; }
+.st-switch { display: flex; gap: 6px; }
+.st-switch button {
+  padding: 7px 12px; border-radius: 8px; font-size: .82rem; font-weight: 650;
+  border: 1.5px solid var(--line); background: var(--surface-soft);
+}
+.st-switch button[aria-selected="true"] { background: var(--teal); border-color: var(--teal); color: #fff; }
+
+.s1-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; background: var(--surface-soft); border-radius: 10px; margin-bottom: 12px; }
+.s1-n { background: #fff; border: 1.5px solid #9ab9b1; border-radius: 8px; padding: 8px 12px; }
+.s1-n b { display: block; font-size: .88rem; }
+.s1-n span { font-size: .75rem; color: var(--muted); }
+.s1-n-block { border-color: var(--hot); background: var(--hot-soft); }
+.s1-n-main { background: var(--dark); border-color: var(--dark); }
+.s1-n-main b { color: #fff; }
+.s1-n-main span { color: var(--teal-bright); }
+.s1-a { font-size: .78rem; font-weight: 650; color: var(--hot); }
+
+.s1-actual-grid { display: grid; grid-template-columns: .9fr 1.6fr; gap: 12px; align-items: center; margin-bottom: 12px; }
+.s1-root { background: var(--dark); color: #fff; padding: 14px; border-radius: 10px; }
+.s1-root b { color: var(--teal-bright); display: block; margin-bottom: 4px; }
+.s1-root code { background: rgba(255,255,255,.1); color: #d8f4ec; font-size: .74rem; }
+.s1-fork { display: flex; flex-direction: column; gap: 8px; }
+.s1-branch { background: var(--surface-soft); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: .86rem; }
+.s1-branch-hit { background: #e8f5ef; border-color: var(--teal); }
+.s1-branch em { font-style: normal; background: #fff; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); }
+.s1-branch small { display: block; color: var(--muted); margin-top: 4px; font-size: .78rem; }
+
+.s1-table-wrap { overflow-x: auto; margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { background: var(--surface-soft); color: var(--ink); font-weight: 650; }
+td strong { color: var(--hot); }
+
+.s1-punch {
+  background: var(--gold-soft); border: 1px solid #e3cf9d; border-radius: 10px;
+  padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+}
+.s1-q { flex: 1 1 320px; font-size: .9rem; }
+.btn-reveal, .btn-reveal-hot {
+  background: var(--dark); color: var(--teal-bright); font-weight: 700;
+  padding: 7px 14px; border-radius: 8px; font-size: .82rem;
+}
+.btn-reveal-hot { background: var(--hot); color: #fff; }
+.btn-reveal:hover { background: var(--teal); color: #fff; }
+.btn-reveal-hot:hover { background: #ee7441; }
+.s1-ans { width: 100%; padding-top: 10px; border-top: 1px dashed #d7be83; font-size: .9rem; color: var(--ink); }
+
+/* ACT 6: Harness Matrix + Infra 12 + Story 2 */
+.topo-intro {
+  padding: 12px 16px; background: #f3f8f5; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: .82rem;
+}
+.topo-intro b { color: var(--ink); }
+.topo-intro span {
+  background: #fff; border: 1px solid #c5dad2; border-radius: 99px;
+  padding: 2px 10px; font-size: .77rem; color: var(--body);
+}
+.topo-intro i { font-style: normal; font-weight: 700; color: var(--teal); }
+.tool-pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; background: var(--surface-soft); border-bottom: 1px solid var(--line); }
+.tool-pills button {
+  padding: 6px 12px; border-radius: 8px; font-size: .82rem; font-weight: 650;
+  background: #fff; border: 1px solid #bcd0c9;
+}
+.tool-pills button[aria-selected="true"] { background: var(--dark); border-color: var(--dark); color: var(--teal-bright); }
+
+.tool-card {
+  padding: 14px 18px; background: #fdf8f2; border-bottom: 1px solid #ead7c5;
+}
+.tc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.tc-topo {
+  font: 700 .74rem var(--mono); background: var(--hot); color: #fff;
+  padding: 3px 10px; border-radius: 99px;
+}
+.tc-top b { font-size: 1rem; color: var(--ink); }
+.tc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.tc-cols label { display: block; font: 700 .73rem var(--mono); color: var(--teal); margin-bottom: 3px; }
+.tc-cols p { font-size: .86rem; color: var(--body); }
+
+.resp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 16px; }
+.rg-item {
+  background: var(--surface-soft); border: 1.5px solid var(--line); border-radius: 9px;
+  padding: 10px 12px; transition: .18s;
+}
+.rg-item b { display: block; font-size: .86rem; color: var(--teal); margin-bottom: 2px; }
+.rg-item span { font-size: .78rem; color: var(--body); }
+.rg-item.rg-dim { opacity: .26; }
+.rg-item.rg-hit { background: #e6f5ee; border-color: var(--teal); box-shadow: 0 3px 10px rgba(11,110,91,.12); }
+
+.infra-12 { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-top: 18px; }
+.i12-head h3 { font-size: 1.04rem; margin: 6px 0 12px; }
+.i12-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.i12-item { background: var(--surface-soft); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+.i12-item b { display: block; font-size: .86rem; margin-bottom: 2px; }
+.i12-item span { font-size: .78rem; color: var(--muted); }
+.i12-core { background: var(--gold-soft); border: 1.8px solid var(--gold); }
+.i12-core b { color: #8c5905; }
+
+/* Story 2 Bars */
+.s2-bars { display: flex; flex-direction: column; gap: 14px; }
+.s2-row { display: grid; grid-template-columns: 95px 1fr 86px; gap: 12px; align-items: center; }
+.s2-label b { display: block; color: #fff; font-size: .95rem; }
+.s2-label span { font-size: .74rem; color: #9fc2ba; }
+.s2-track { position: relative; height: 40px; background: rgba(255,255,255,.08); border-radius: 8px; overflow: hidden; display: flex; align-items: center; }
+.s2-total {
+  height: 100%; background: linear-gradient(90deg, #cf5224, #e77b4c);
+  display: flex; align-items: center; padding: 0 12px; font-size: .82rem; color: #fff;
+}
+.s2-total-ecs { background: var(--teal-bright); }
+.s2-split { display: none; width: 100%; height: 100%; }
+.s2-bars[data-revealed="true"] .s2-total { display: none; }
+.s2-bars[data-revealed="true"] .s2-split { display: flex; }
+.s2-q { background: #c54822; height: 100%; display: flex; align-items: center; padding: 0 12px; font-size: .8rem; color: #fff; }
+.s2-e { background: var(--teal-bright); height: 100%; min-width: 16px; }
+.s2-q-ecs { background: #c54822; height: 100%; min-width: 2px; }
+.s2-e-ecs { background: var(--teal-bright); height: 100%; min-width: 10px; }
+.s2-ecs-note { margin-left: 10px; font-size: .8rem; color: #d9f3eb; white-space: nowrap; }
+.s2-val { text-align: right; }
+.s2-val b { display: block; font: 700 1rem var(--mono); color: #fff; }
+.s2-val small { font-size: .72rem; color: #9fc2ba; }
+
+.s2-verdict { margin-top: 16px; padding-top: 16px; border-top: 1px dashed rgba(142,224,196,.3); }
+.s2v-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.s2v-nums > div { background: rgba(255,255,255,.06); padding: 12px 14px; border-radius: 10px; }
+.s2v-nums span { display: block; font-size: .78rem; color: #b1d3cb; }
+.s2v-nums strong { font: 700 1.55rem var(--mono); color: #ffba86; }
+.s2v-nums strong.s2v-teal { color: var(--teal-bright); }
+.s2v-nums small { display: block; font-size: .76rem; color: #a7cbc2; }
+.s2v-more { font-size: .86rem; color: #d4e8e3; }
+.s2v-more b { color: #fff; }
+.s2v-more code { background: rgba(255,255,255,.12); color: var(--teal-bright); }
+.s2-signals { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .8rem; color: #ffbe8a; }
+.s2-signals code { background: rgba(142,224,196,.15); color: var(--teal-bright); }
+
+/* ACT 7: Diagnostics + Done Ladder + Meta 6 */
+.act7-duo { display: grid; grid-template-columns: 1fr 1.08fr; gap: 18px; }
+.diag-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.dc-tag { font: 700 .73rem var(--mono); color: var(--hot); margin-bottom: 4px; }
+.diag-card h3 { font-size: 1.1rem; margin-bottom: 12px; }
+.win-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.wc-box { border-radius: 10px; padding: 12px 14px; }
+.wc-bad { background: var(--hot-soft); border: 1.5px solid #e7b59e; }
+.wc-ok { background: var(--teal-soft); border: 1.5px solid #a6d5c4; }
+.wc-t { font: 700 .76rem var(--mono); color: var(--muted); }
+.wc-big { font: 700 1.7rem/1.3 var(--mono); color: var(--hot); margin: 4px 0; }
+.wc-ok .wc-big { color: var(--teal); }
+.wc-big span { font-size: .85rem; font-weight: 500; }
+.wc-box ul { margin: 0; padding-left: 16px; font-size: .82rem; }
+.dc-lesson, .dc-intro { font-size: .86rem; }
+
+.done-ladder {
+  list-style: none; counter-reset: step; margin: 10px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.done-ladder li {
+  counter-increment: step; position: relative;
+  padding: 7px 10px 7px 36px; background: var(--surface-soft); border-radius: 8px; font-size: .83rem;
+}
+.done-ladder li:before {
+  content: counter(step); position: absolute; left: 9px; top: 8px;
+  width: 20px; height: 20px; border-radius: 50%; background: var(--dark); color: var(--teal-bright);
+  font: 700 .72rem/20px var(--mono); text-align: center;
+}
+.done-ladder b { margin-right: 6px; }
+.done-ladder span { color: var(--muted); }
+.done-ladder li.dl-final { background: #e4f4ec; border: 1.5px solid var(--teal); }
+.done-ladder li.dl-final:before { background: var(--hot); color: #fff; }
+
+.meta-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 16px; border-bottom: 1px solid var(--line); }
+.m6-item { background: var(--surface-soft); border-radius: 9px; padding: 11px 12px; border-top: 3px solid var(--teal); }
+.m6-item span { font: 700 .72rem var(--mono); color: var(--hot); }
+.m6-item b { display: block; font-size: .96rem; margin: 2px 0 4px; }
+.m6-item p { font-size: .8rem; color: var(--body); line-height: 1.5; }
+
+.prompt-showcase { padding: 18px 20px; }
+.ps-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; margin-bottom: 10px; }
+.ps-head h4 { font-size: 1rem; }
+.btn-copy-prompt {
+  background: var(--teal); color: #fff; font-size: .8rem; font-weight: 650;
+  padding: 6px 12px; border-radius: 7px;
+}
+.btn-copy-prompt:hover { background: var(--dark); }
+.prompt-showcase blockquote {
+  margin: 0; padding: 14px 18px; background: #fcf6ed; border-left: 4px solid var(--hot);
+  border-radius: 0 8px 8px 0; font-size: .9rem; color: #3f2818;
+}
+.ps-foot { margin-top: 10px; font-size: .84rem; color: var(--muted); }
+
+/* ACT 8: Epilogue — Fable 5.2 */
+.fable-box {
+  background: var(--surface); border: 1.5px solid #b9cec7; border-radius: 16px;
+  padding: 22px 24px; box-shadow: 0 10px 30px rgba(15, 41, 46, 0.06);
+}
+.fb-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.fb-badge { display: inline-block; font: 700 .74rem var(--mono); background: var(--dark); color: var(--teal-bright); padding: 3px 10px; border-radius: 99px; margin-bottom: 5px; }
+.fb-head h3 { font-size: 1.25rem; }
+.fb-link {
+  font-size: .84rem; font-weight: 650; padding: 7px 13px; border-radius: 8px;
+  background: var(--teal-soft); color: var(--teal); border: 1px solid #a9d4c4;
+}
+.fb-link:hover { background: var(--teal); color: #fff; }
+
+.fb-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+.fb-stats > div { background: var(--dark); color: #d8ece6; padding: 12px 14px; border-radius: 10px; }
+.fb-stats b { display: block; font: 700 1.2rem var(--mono); color: var(--teal-bright); }
+.fb-stats span { font-size: .77rem; color: #b5d5cc; }
+
+/* Fable 5.2 Redrawn Fig. 1 */
+.fable-fig {
+  margin: 0 0 18px; background: #fbfdfc; border: 1.5px solid #c3d7d0;
+  border-radius: 12px; overflow: hidden;
+}
+.fable-fig figcaption {
+  padding: 11px 16px; background: var(--surface-soft); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+}
+.fable-fig figcaption span {
+  font: 700 .72rem var(--mono); background: var(--dark); color: var(--teal-bright);
+  padding: 2px 8px; border-radius: 5px;
+}
+.fable-fig figcaption b { font-size: .94rem; color: var(--ink); }
+.fable-fig figcaption small { font-size: .76rem; color: var(--muted); }
+.ff-scroll { padding: 12px 14px 6px; overflow-x: auto; }
+.fable-fig svg { width: 100%; min-width: 740px; height: auto; display: block; }
+.ff-zone { stroke-width: 1.5; stroke-dasharray: 6 4; }
+.ff-zone-infra { fill: #f1f8f5; stroke: #8cb9aa; }
+.ff-zone-guard { fill: #fdf5f0; stroke: #e09c7e; }
+.ff-ztitle { fill: #0b6e5b; font: 700 13px var(--sans); text-anchor: middle; }
+.ff-ztitle-hot { fill: #b84218; }
+.ff-zsub { fill: #5e787b; font: 500 10.5px var(--mono); text-anchor: middle; }
+.ff-stack { fill: #e3ece8; stroke: #9bb5ae; stroke-width: 1.2; }
+.ff-box { stroke-width: 1.6; }
+.ff-box-white { fill: #ffffff; stroke: #8cb2a7; }
+.ff-box-dark { fill: #122d32; stroke: #122d32; }
+.ff-box-teal { fill: #0b6e5b; stroke: #0b6e5b; }
+.ff-box-teal-soft { fill: #e6f5ee; stroke: #0b6e5b; }
+.ff-box-guard { fill: #ffffff; stroke: #cf5224; }
+.ff-bt { fill: #132c30; font: 700 12.5px var(--sans); text-anchor: middle; }
+.ff-bt-w { fill: #ffffff; }
+.ff-bt-hot { fill: #b84218; }
+.ff-bs { fill: #4a6468; font: 500 10.5px var(--sans); text-anchor: middle; }
+.ff-bs-t { fill: #b5e8d6; }
+.ff-bs-warn { fill: #cf5224; font: 700 10.5px var(--sans); text-anchor: middle; }
+.ff-bs-ok { fill: #0b6e5b; font: 700 10.5px var(--sans); text-anchor: middle; }
+.ff-pill-hot { fill: #cf5224; }
+.ff-pill-soft { fill: #edf5f2; stroke: #c5dcd4; stroke-width: 1; }
+.ff-pt { fill: #ffffff; font: 700 11px var(--sans); text-anchor: middle; }
+.ff-ps { fill: #ffe4d5; font: 500 10px var(--sans); text-anchor: middle; }
+.ff-pt-dark { fill: #0b6e5b; font: 700 10.5px var(--sans); text-anchor: middle; }
+.ff-ps-dark { fill: #3c565b; font: 500 10px var(--sans); text-anchor: middle; }
+.ff-sql { fill: #fff6e6; font: 700 11.5px var(--mono); text-anchor: middle; }
+.ff-legend {
+  padding: 9px 16px; background: var(--surface-soft); border-top: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: .78rem; color: var(--body);
+}
+.ff-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ff-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; }
+.ffl-infra { background: #0b6e5b; }
+.ffl-model { background: #cf5224; }
+.ffl-guard { background: #f3b59b; border: 1.5px solid #cf5224; }
+
+.fb-lead { font-weight: 600; color: var(--ink); margin-bottom: 12px; }
+
+.fb-quad { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fq-card { border-radius: 12px; padding: 15px 17px; border: 1.5px solid var(--line); }
+.fq-tag { font: 700 .74rem var(--mono); margin-bottom: 4px; }
+.fq-card h4 { font-size: .98rem; margin-bottom: 8px; }
+.fq-card ul { margin: 0; padding-left: 18px; font-size: .86rem; }
+.fq-card li + li { margin-top: 5px; }
+.fq-gone { background: #f8f6f4; border-color: #d8d1cb; }
+.fq-gone .fq-tag { color: #7a685b; }
+.fq-rebuilt { background: #fdf5ee; border-color: #ebc2a6; }
+.fq-rebuilt .fq-tag { color: var(--hot); }
+.fq-human { background: #eef7f3; border-color: #a6d5c4; }
+.fq-human .fq-tag { color: var(--teal); }
+.fq-info { background: #fcf8eb; border-color: #e2ce92; }
+.fq-info .fq-tag { color: #9c6506; }
+
+.final-banner {
+  margin-top: 24px;
+  background: linear-gradient(145deg, #0d262b, #163b42);
+  color: #e4f3ef; border-radius: 16px; padding: 28px 30px;
+}
+.fin-kicker { font: 700 .76rem var(--mono); color: #ffba86; letter-spacing: .08em; }
+.final-banner h3 { color: #fff; font-size: 1.5rem; margin: 6px 0 18px; }
+.fin-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
+.fin-three > div { background: rgba(255,255,255,.07); border: 1px solid rgba(142,224,196,.24); border-radius: 10px; padding: 14px 16px; }
+.fin-three span { font: 700 .75rem var(--mono); color: var(--teal-bright); }
+.fin-three b { display: block; font-size: 1.12rem; color: #fff; margin: 2px 0 4px; }
+.fin-three p { font-size: .84rem; color: #c4dfd8; }
+.fin-last { font-size: .96rem; color: #ffcfab; border-top: 1px dashed rgba(255,255,255,.22); padding-top: 14px; }
+
+/* Appendix */
+.refs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ref-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+.ref-card h4 { font-size: .96rem; margin-bottom: 10px; }
+.ref-card ul { margin: 0; padding-left: 18px; font-size: .85rem; }
+.ref-card li + li { margin-top: 5px; }
+.ref-card a { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: #9ec3b8; }
+.refs-foot {
+  margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+  font-size: .8rem; color: var(--muted);
+}
+
+/* Dialogs & Toast */
+dialog {
+  padding: 20px 24px; border: 0; border-radius: 14px;
+  max-width: min(92vw, 720px); width: 100%; max-height: 84vh;
+  background: var(--bg); color: var(--body);
+  box-shadow: 0 24px 70px rgba(7, 25, 29, 0.36);
+}
+dialog::backdrop { background: rgba(8, 24, 28, 0.66); }
+.dlg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.dlg-head b { font-size: 1.08rem; }
+.dlg-x { font: 1.6rem/1 sans-serif; color: var(--muted); padding: 2px 8px; }
+#search-input {
+  width: 100%; font: inherit; padding: 9px 12px;
+  border: 1.5px solid #91b5ac; border-radius: 8px; background: #fff;
+}
+#search-results { margin-top: 12px; max-height: 54vh; overflow: auto; }
+#search-results a { display: block; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+#search-results a:hover { background: var(--teal-soft); }
+#search-results small { display: block; font-size: .8rem; color: var(--muted); }
+mark { background: #ffe0a6; color: var(--ink); padding: 0 2px; border-radius: 2px; }
+
+#toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: var(--dark); color: var(--teal-bright); font-size: .86rem; font-weight: 600;
+  border-radius: 8px; z-index: 60; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+}
+#toast:not(:empty) { padding: 8px 16px; }
+
+/* Responsive */
+@media (max-width: 1020px) {
+  .hero-grid, .wb-layout, .act2-bottom, .tree-split, .act7-duo, .exp-scene, .dl-grid, .s1-actual-grid, .refs-grid, .rel-compare { grid-template-columns: 1fr; }
+  .wb-inspector { border-left: 0; border-top: 1px solid var(--line); }
+  .act1-triad, .sw-grid, .phys-grid, .si-8, .mg-branches, .resp-grid, .fb-stats { grid-template-columns: repeat(2, 1fr); }
+  .meta-6 { grid-template-columns: repeat(3, 1fr); }
+  .i12-grid { grid-template-columns: repeat(2, 1fr); }
+  .coord-tabs { grid-template-columns: repeat(3, 1fr); }
+  .pipe-steps { grid-template-columns: repeat(2, 1fr); }
+  .lean-block summary { grid-template-columns: 1fr; }
+  .lb-code { border-right: 0; border-bottom: 1px solid #294c52; }
+  .brand span, .tb-tools kbd { display: none; }
+}
+@media (max-width: 680px) {
+  .coord-tabs, .coord-panel, .act1-triad, .sw-grid, .phys-grid, .si-8, .si-3, .mg-branches, .resp-grid, .i12-grid, .fb-stats, .fb-quad, .fin-three, .meta-6, .sem-calc, .tree-split, .wbd-pair, .win-compare, .s2v-nums, .cf-cols, .tc-cols { grid-template-columns: 1fr; }
+  .wb-diagram { grid-template-columns: 1fr; }
+  .wb-harness, .wb-paper, .wb-friend { grid-column: auto; }
+  .tr-row { grid-template-columns: 1fr; }
+  .tr-code { border-right: 0; border-bottom: 1px solid #e3ece8; }
+  .scale-shift { grid-template-columns: 1fr; }
+  .s2-row { grid-template-columns: 70px 1fr 68px; }
+  .exp-tabs { grid-template-columns: 1fr; }
+  .exp-tabs button { border-right: 0; border-bottom: 1px solid var(--line); }
+  .act-pills { display: none; }
+}
+
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="wrap tb-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark">L4</span>
+      <b>Weil II</b>
+      <span>大规模自动形式化工程</span>
+    </a>
+    <nav class="act-pills" id="act-pills" aria-label="章节快速导航">
+      <a href="#act-1">01 起步</a>
+      <a href="#act-2">02 首证</a>
+      <a href="#act-3">03 规模墙</a>
+      <a href="#act-4">04 静态图</a>
+      <a href="#act-5">05 工作流</a>
+      <a href="#act-6">06 系统</a>
+      <a href="#act-7">07 掌控</a>
+      <a href="#act-8">08 Fable</a>
+    </nav>
+    <div class="tb-tools">
+      <button id="btn-search" title="全文搜索 /">搜索<kbd>/</kbd></button>
+      <button id="btn-stage" aria-pressed="false" title="切换投屏大字模式">A+ 投屏</button>
+      <button id="btn-full" title="全屏 F">全屏</button>
+    </div>
+  </div>
+  <div id="scroll-progress"></div>
+</header>
+
+
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <div class="kicker"><i></i> WEIL II · 大规模自动形式化工程复盘</div>
+      <h1>从一篇论文到<br><em>一个形式化工程</em></h1>
+      <p class="hero-sub">以 Dingxin Zhang <i>On an Elementary Proof of Weil II</i> 的自动形式化为例。<br>不从复杂架构讲起——从 <b>1 个人、1 台机器、1 个模型、1 篇论文</b> 出发，每当旧方式撑不住，再长出一层新抽象。</p>
+      <div class="hero-cta">
+        <a class="btn-primary" href="#act-1">从零开始进入第一幕 ↓</a>
+        <a class="btn-ghost" href="#workflow-studio">直达宏观↔微观工作流大图 ↗</a>
+        <a class="btn-ghost" href="#act-2-code">看 Theorem 1.1 逐句代码 ↗</a>
+      </div>
+    </div>
+    <div class="hero-card" aria-label="Weil II 工程真实体量速览">
+      <div class="hc-head"><span>WEIL II 公开工程快照</span><code>commit 80cf3549</code></div>
+      <div class="hc-metrics">
+        <div><b>7</b><span>独立数学目标</span></div>
+        <div><b>388</b><span>Lean 数学模块</span></div>
+        <div><b>790</b><span>模型会话</span></div>
+        <div><b>46.59 亿</b><span>已记录 Token</span></div>
+        <div><b>297,335</b><span>NanoDa 复验声明</span></div>
+        <div><b>37.8–41.4h</b><span>工程总耗时</span></div>
+      </div>
+      <div class="hc-q">如果明天这 790 个会话归你管，你准备怎么知道它们到底完成了什么？</div>
+    </div>
+  </div>
+
+  <div class="wrap coord-bar" id="coord-frame">
+    <div class="coord-head">
+      <div>
+        <span class="tag-pill">基本坐标系</span>
+        <strong>先统一语言：任何工程问题，都能定位在这 4 层对象 + 1 个贯穿视角里</strong>
+      </div>
+      <span class="coord-hint">点下方任意一层，看以「编译缓存」为例的视角切换</span>
+    </div>
+    <div class="coord-tabs" role="tablist" aria-label="四层坐标系与人类视角">
+      <button role="tab" aria-selected="true" data-coord="infra"><span>01</span><b>计算基础设施</b><small>Infrastructure</small></button>
+      <button role="tab" aria-selected="false" data-coord="proj"><span>02</span><b>形式化工程</b><small>Formalization Project</small></button>
+      <button role="tab" aria-selected="false" data-coord="wf"><span>03</span><b>工作流</b><small>Workflow</small></button>
+      <button role="tab" aria-selected="false" data-coord="harness"><span>04</span><b>执行与调度</b><small>Harness</small></button>
+      <button role="tab" aria-selected="false" data-coord="human" class="coord-human"><span>★</span><b>人类视角</b><small>认识 · 观测 · 干预</small></button>
+    </div>
+    <div class="coord-panels">
+      <div class="coord-panel" data-coord-panel="infra">
+        <div><label>它回答什么</label><p>我们拥有怎样的计算、存储与模型供应能力？（服务器、API、文件系统、网络、编译集群、缓存）</p></div>
+        <div><label>以「编译缓存」为例</label><p>缓存文件存在哪块盘或对象存储里？机器之间怎么传输？磁盘配额与 I/O 带宽够不够？</p></div>
+      </div>
+      <div class="coord-panel" data-coord-panel="proj" hidden>
+        <div><label>它回答什么</label><p>我们正在构建什么数学对象？（数学对象、Lean 代码、语义对应、多类依赖图、理论库与论文库）</p></div>
+        <div><label>以「编译缓存」为例</label><p>哪一批 <code>.olean</code> 构建产物精确对应哪份源码提交、工具链版本与依赖锁（<code>lake-manifest.json</code>）？</p></div>
+      </div>
+      <div class="coord-panel" data-coord-panel="wf" hidden>
+        <div><label>它回答什么</label><p>我们希望这个工程怎样发生变化？（拆解、查库、冻结、试证、审计、剪枝、合并、发布）</p></div>
+        <div><label>以「编译缓存」为例</label><p>什么时候生成缓存、什么时候允许复用、上游定义变更后按什么规则失效与重新构建？</p></div>
+      </div>
+      <div class="coord-panel" data-coord-panel="harness" hidden>
+        <div><label>它回答什么</label><p>谁按照什么机制推动这些变化？（CLI、Agent、任务队列、调度器、权限、事件、状态持久化）</p></div>
+        <div><label>以「编译缓存」为例</label><p>由哪个进程触发 <code>cache get</code> 或构建？下载超时、校验失败后如何重试、通知谁？</p></div>
+      </div>
+      <div class="coord-panel" data-coord-panel="human" hidden>
+        <div><label>贯穿四层的视角</label><p>人类如何认识、观测和干预上述四者？它不是独立的一章，而是在每一个环节发生的提问。</p></div>
+        <div><label>以「编译缓存」为例</label><p>我怎么确认此刻命中的缓存真的对应正确输入？今天突然慢了十倍，是键变了、下载慢了，还是在排队？</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<main class="wrap">
+
+<section class="act" id="act-1">
+  <div class="act-eyebrow"><span>ACT 01</span> 第一幕 · 起步现场</div>
+  <h2>你现在拥有了什么？</h2>
+  <p class="act-lead">先忘掉复杂的调度系统。项目第一天，摆在你面前的只有六样非常具体的东西——点一下工作台上的每一个对象，看它立刻逼出什么问题。</p>
+
+  <div class="object-stage" id="workbench-obj">
+    <div class="stage-bar">
+      <span class="stage-title">交互对象 01 · 初始工作台拓扑</span>
+      <span class="stage-tip">点击任意节点查看「最先解决的问题」与「紧接着冒出的坑」</span>
+    </div>
+    <div class="wb-layout">
+      <div class="wb-diagram" role="tablist" aria-label="六项初始资源">
+        <button class="wb-node wb-laptop" data-wb="laptop" aria-selected="false">
+          <em>01</em><b>自己的电脑</b><span>编辑器 / SSH 入口</span>
+        </button>
+        <div class="wb-link">SSH · tmux</div>
+        <button class="wb-node wb-server" data-wb="server" aria-selected="true">
+          <em>02</em><b>远端开发机</b><span>128 vCPU · 512 GB · 10 TB</span>
+        </button>
+        <div class="wb-link">HTTPS · API</div>
+        <button class="wb-node wb-api" data-wb="api" aria-selected="false">
+          <em>03</em><b>API Key 与 URL</b><span>模型供应端点</span>
+        </button>
+
+        <button class="wb-node wb-harness" data-wb="harness" aria-selected="false">
+          <em>04</em><b>会话型 Harness</b><span>CLI / 文件 / Shell / Subagent</span>
+        </button>
+        <button class="wb-node wb-paper" data-wb="paper" aria-selected="false">
+          <em>05</em><b>论文清单</b><span>Weil II · 7 项目标</span>
+        </button>
+        <button class="wb-node wb-friend" data-wb="friend" aria-selected="false">
+          <em>06</em><b>你的朋友</b><span>6 人协作成员</span>
+        </button>
+      </div>
+
+      <div class="wb-inspector" aria-live="polite">
+        <div class="wb-detail" data-wb-panel="server">
+          <div class="wbd-head"><b>远端开发机</b><span>128 vCPU · 512 GB RAM · ~10 TB 数据盘</span></div>
+          <div class="wbd-pair"><div><label>最先要解决</label><p>怎样在远端稳定地执行程序、挂载数据盘、跑通 Lean 工具链？</p></div><div><label>进一步产生</label><p>环境隔离、多人并发资源竞争、存储配额、断线与重启恢复。</p></div></div>
+          <ul class="wbd-checks">
+            <li><b>身份</b>：独立 Unix 账号、SSH 公钥、目录权限</li>
+            <li><b>存储</b>：数据盘挂载点、工作目录、缓存目录、配额</li>
+            <li><b>环境</b>：Git、rg/fd、Python、Node、elan/Lean 工具链</li>
+            <li><b>网络 &amp; 持久</b>：API/GitHub/缓存源连通；<code>tmux</code>、日志、远端 Git 备份</li>
+          </ul>
+        </div>
+        <div class="wb-detail" data-wb-panel="api" hidden>
+          <div class="wbd-head"><b>API Key 与 URL</b><span>模型供应不是「拿到 key 就能跑」</span></div>
+          <div class="wbd-pair"><div><label>最先要解决</label><p>怎样正确调用模型并验证供应可用？</p></div><div><label>进一步产生</label><p>模型能力差异、计费与缓存策略、并发限流、可靠性与密钥安全。</p></div></div>
+          <ul class="wbd-checks">
+            <li>分清三个独立配置项：<b>API Endpoint</b>、<b>认证方式</b>、<b>Model ID</b></li>
+            <li>先拉取账户可见模型列表，并用一次真实最小请求 + 工具调用验证</li>
+            <li><b>协议兼容 ≠ 行为一致</b>：上下文长度、最大输出、工具参数、Prompt Cache 规则各家不同</li>
+            <li>开工前确认：去哪里查请求 ID、报错码、消耗与剩余额度</li>
+          </ul>
+        </div>
+        <div class="wb-detail" data-wb-panel="harness" hidden>
+          <div class="wbd-head"><b>会话型 Harness</b><span>给模型装上手脚的执行壳</span></div>
+          <div class="wbd-pair"><div><label>最先要解决</label><p>怎样让模型真正读文件、跑 Shell、看编译器报错？</p></div><div><label>进一步产生</label><p>上下文窗口耗尽、工具写权限失控、跨会话任务连续性断裂。</p></div></div>
+          <ul class="wbd-checks">
+            <li>核心能力：读写文件、Shell 执行、代码检索、上下文压缩、Subagent、Hooks / Skills / <code>AGENTS.md</code></li>
+            <li>核心认知：<b>模型</b>、<b>会话</b>、<b>Harness</b>、<b>工作区</b>是四个完全不同的对象</li>
+            <li>开两个终端窗口，即使模型与会话独立，仍可能同时改写同一份磁盘文件</li>
+          </ul>
+        </div>
+        <div class="wb-detail" data-wb-panel="laptop" hidden>
+          <div class="wbd-head"><b>自己的电脑</b><span>控制远端环境的驾驶舱</span></div>
+          <div class="wbd-pair"><div><label>最先要解决</label><p>编辑器改的是本地还是远端？终端连在哪台机器的哪个目录？</p></div><div><label>进一步产生</label><p>SSH 断线丢进程、本地与远端文件不同步、编辑器跳转与远端构建产物错位。</p></div></div>
+          <ul class="wbd-checks">
+            <li>统一开发流：Remote SSH 直接编辑远端副本，或本地严格按 Git commit 同步</li>
+            <li>长耗时任务放进 <code>tmux</code> 与落盘日志，避免合上笔记本导致进程中断</li>
+          </ul>
+        </div>
+        <div class="wb-detail" data-wb-panel="paper" hidden>
+          <div class="wbd-head"><b>论文清单</b><span>究竟要形式化什么？</span></div>
+          <div class="wbd-pair"><div><label>最先要解决</label><p>把「做完这篇论文」拆成可核对的具体定理清单。</p></div><div><label>进一步产生</label><p>数学忠实性、允许依赖哪些外部定理、最终凭什么验收。</p></div></div>
+          <ul class="wbd-checks">
+            <li>以 Weil II 为例：公开工程锁定 <b>7 项独立交付目标</b>（Thm 1.1, Prop 1.5, Lem 2.1/2.2/2.6, Thm 2.4, Const 2.5）</li>
+            <li>第一天先缩到最小闭环：只挑 <b>Theorem 1.1</b>，一人保管原文与规格，另一人带 Agent 交付</li>
+          </ul>
+        </div>
+        <div class="wb-detail" data-wb-panel="friend" hidden>
+          <div class="wbd-head"><b>你的朋友</b><span>多人协作是工程复杂度的真正起点</span></div>
+          <div class="wbd-pair"><div><label>最先要解决</label><p>今天结束时，你的朋友凭什么在另一台机器上复验你的成果？</p></div><div><label>进一步产生</label><p>分工边界、信息交接、共享定义冲突、验收责任与权限隔离。</p></div></div>
+          <ul class="wbd-checks">
+            <li>一个人干活时，进度和上下文可以存在脑子里；交给朋友的那一刻，它们第一次必须外化为工程对象</li>
+            <li>预先明确：谁保管原文要求？谁写证明？谁有权改共享定义？谁签字验收？</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="act1-triad">
+      <div class="tri-card">
+        <div class="tri-tag">概念分离</div>
+        <h4>务必分清四个对象</h4>
+        <div class="four-obj">
+          <span><b>模型</b>推理生成</span>
+          <span><b>会话</b>对话上下文</span>
+          <span><b>Harness</b>工具与权限</span>
+          <span><b>工作区</b>真实代码目录</span>
+        </div>
+        <p>后面的绝大多数工程故障（改错分支、上下文丢失、权限越界）都源于把这四者混为一谈。</p>
+      </div>
+
+      <div class="tri-card tri-warn">
+        <div class="tri-tag">安全边界</div>
+        <h4>共用 <code>bimsa</code> 用户的陷阱</h4>
+        <p>若 6 人共享同一个 Linux Unix 用户，即便给 <code>.secrets/*.key</code> 设 <code>chmod 600</code>，同一 UID 下依然完全互相可见；环境变量也会经子进程继承和 <code>/proc/&lt;pid&gt;/environ</code> 泄露。</p>
+        <p class="tri-punch"><b>模型有权访问什么信息，取决于它所处的执行环境。</b> → 独立 OS 身份 + 密钥不入 Git / 日志 / Prompt。</p>
+      </div>
+
+      <div class="tri-card tri-bomb">
+        <div class="tri-tag">先埋下一颗炸弹</div>
+        <h4>资源竞争：6 人 × 8 个 Agent</h4>
+        <div class="bomb-calc">
+          <div class="bomb-row">
+            <label>每人并发 Agent 数：<b id="bomb-agents-val">8</b></label>
+            <input type="range" id="bomb-agents" min="1" max="12" value="8" aria-label="每人并发 Agent 数">
+          </div>
+          <div class="bomb-out">
+            <span>6 人 × <b id="b-a">8</b> 会话 × 8 路 Lake 编译 =</span>
+            <strong id="b-jobs">384</strong> <span>个并发编译任务撞向 128 vCPU</span>
+          </div>
+        </div>
+        <p>每个 Agent 都以为自己独占整台 128 核机器时，会发生什么？<b>先让这个问题悬在这里，第六幕再正面拆解。</b></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<section class="act" id="act-2">
+  <div class="act-eyebrow"><span>ACT 02</span> 第二幕 · 最小闭环实战</div>
+  <h2>先完成一次最朴素的形式化</h2>
+  <p class="act-lead">不引入 SHEAF，不引入多 Agent 编排。目标只有一个：<b>1 个人带 1 个 Agent，在远端服务器上把一条有明确验收条件的真实定理交付给同事复验。</b></p>
+
+  <div class="mini-pipe" id="act-2-env">
+    <div class="mp-head">
+      <b>最小可用环境 10 步流水线</b>
+      <span>技术细节区分：日常 Lean 文件 <b>Elaboration</b> ≠ <b>Lake 并行构建</b> ≠ <b>NanoDa 独立导出复验</b>（三者属于完全不同的计算环节）</span>
+    </div>
+    <ol class="pipe-steps">
+      <li><b>01</b>选定上层工程与依赖</li>
+      <li><b>02</b>装 <code>elan</code> 锁 <code>4.35.0</code></li>
+      <li><b>03</b>Lake 拉取 <code>manifest</code></li>
+      <li><b>04</b><code>lake exe cache get</code></li>
+      <li><b>05</b>最小文件验证构建</li>
+      <li><b>06</b>启动 Agent 对齐目录</li>
+      <li><b>07</b>读原文、查库、定方案</li>
+      <li><b>08</b>写正式陈述与试证</li>
+      <li><b>09</b><code>#check</code> &amp; <code>#print axioms</code></li>
+      <li><b>10</b>提交 Git 交同事复验</li>
+    </ol>
+  </div>
+
+  <div class="object-stage" id="act-2-code">
+    <div class="stage-bar">
+      <span class="stage-title">交互对象 02 · 真实交付物：<code>WeilII/Targets/AffineLineWeightBound.lean</code>（Theorem 1.1）</span>
+      <div class="stage-actions">
+        <button id="btn-toggle-all-lean">全部展开逐句翻译</button>
+        <button id="btn-copy-lean">复制 L38–75</button>
+      </div>
+    </div>
+
+    <div class="math-banner">
+      <div class="mb-label">Zhang, <i>On an Elementary Proof of Weil II</i> · Theorem 1.1（数学原意）</div>
+      <p>有限域 <i>k</i> 有 <i>q</i> 个元素，素数 ℓ ≠ char(<i>k</i>)。若仿射直线上的 ℓ 进 lisse 层 <i>E</i> 逐点权重至多为 <i>w</i>，则其一阶紧支撑上同调 H¹<sub>c</sub> 的权重至多为 <i>w</i> + 1。</p>
+      <div class="mb-formula">
+        <span>每个次数为 <i>d</i> 的闭点（<code>hw</code>）</span>
+        <code>|ι(γ)| ≤ (q<sup>d</sup>)<sup>w/2</sup></code>
+        <b>⟹</b>
+        <span>H¹<sub>c</sub> 每个 Frobenius 特征值（结论）</span>
+        <code>|ι(α)| ≤ q<sup>(w+1)/2</sup></code>
+      </div>
+      <div class="mb-idea">证明骨架：取 <i>n</i> 次张量幂，借 Künneth 单射把 α<sup>n</sup> 送入外张量幂上同调（命题 1.5 给出权重界 <i>n</i>(<i>w</i>+1)+3）；转为 <i>n</i> 次幂比较，令 <i>n</i> → ∞ 消去 3/(2<i>n</i>)。</div>
+    </div>
+
+    <div class="lean-nav">
+      <a href="#phase-01">01 签名与类型类</a>
+      <a href="#phase-02">02 局部绑定与极限</a>
+      <a href="#phase-03">03 张量幂与命题 1.5</a>
+      <a href="#phase-04">04 幂比较与收尾</a>
+      <span class="ln-hint">点击任意代码块展开「代码向逐句翻译」</span>
+    </div>
+
+    <div class="lean-listing">
+      <div class="lean-phase" id="phase-01"><div class="lp-head"><span>01</span>声明签名：显式参数、类型类实例与结论类型</div><details class="lean-block" id="lb-38" open><summary><div class="lb-code"><span class="cline" data-ln="38"><i>38</i><span><span class="lk1">public</span> <span class="lk1">theorem</span> affineLine_<wbr>h1c_<wbr>hasWeightsAtMost (k : <span class="lk3">Type</span>*) [<span class="lk3">Field</span> k] [<span class="lk3">Finite</span> k]</span></span><span class="cline" data-ln="39"><i>39</i><span>    (ℓ : <span class="lk3">ℕ</span>) [<span class="lk3">Fact</span> ℓ.<wbr>Prime] [<span class="lk3">Fact</span> (ringChar k <span class="lk2">≠</span> ℓ)] (ι : PadicAlgCl ℓ <span class="lk2">→+*</span> <span class="lk3">ℂ</span>)</span></span></div><div class="lb-sum"><span>公开定理名 + 基域 k、素数 ℓ（带类型类约束）与复嵌入 ι</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">public</span> <span class="lk1">theorem</span> affineLine_<wbr>h1c_<wbr>hasWeightsAtMost</code></div><div class="tr-zh">公开定理声明（位于 namespace WeilII 内，全名 WeilII.affineLine_h1c_hasWeightsAtMost）；h1c 即 H¹_c</div></div><div class="tr-row"><div class="tr-code"><code>(k : <span class="lk3">Type</span>*) [<span class="lk3">Field</span> k] [<span class="lk3">Finite</span> k]</code></div><div class="tr-zh">k 是一个宇宙多态类型（Type* 即隐式宇宙参数 Type u，这里指基域的底集合）；[...] 触发类型类搜索，Lean 自动在环境中寻找实例：k 有域结构，k 作为集合有限</div></div><div class="tr-row"><div class="tr-code"><code>(ℓ : <span class="lk3">ℕ</span>) [<span class="lk3">Fact</span> ℓ.<wbr>Prime] [<span class="lk3">Fact</span> (ringChar k <span class="lk2">≠</span> ℓ)]</code></div><div class="tr-zh">ℓ 是类型为 ℕ 的显式参数；Lean 自动在环境中寻找两个 Fact 实例：ℓ 是素数，ℓ 不同于基域 k 的特征</div></div><div class="tr-row"><div class="tr-code"><code>(ι : PadicAlgCl ℓ <span class="lk2">→+*</span> <span class="lk3">ℂ</span>)</code></div><div class="tr-zh">ι 是显式参数，类型为保单位环同态（→+*），把 ℓ 进数域的代数闭包嵌入复数域 ℂ（域同态自动单射）</div></div><div class="tr-extra"><span>上游与语法注记</span>语法边界：圆括号 (...) 为显式参数，方括号 [...] 为类型类实例参数（调用时由 Lean 自动合成）。缺失 Fact (ringChar k ≠ ℓ) 会改变定理适用范围。</div></div></details><details class="lean-block" id="lb-40"><summary><div class="lb-code"><span class="cline" data-ln="40"><i>40</i><span>    (E : <span class="lk3">ProEtale</span>.<wbr>AdicSheaf ℓ (affineLine k)) (hE : <span class="lk3">ProEtale</span>.<wbr>IsAdicLisseSheaf E) (w : <span class="lk3">ℝ</span>)</span></span></div><div class="lb-sum"><span>仿射直线上的 ℓ 进层 E、lisse 证明项 hE 与实数权重界 w</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code>(E : <span class="lk3">ProEtale</span>.<wbr>AdicSheaf ℓ (affineLine k))</code></div><div class="tr-zh">E 是显式参数，类型为 k 上仿射直线 affineLine k 的 pro-étale 站点上的 ℓ 进层</div></div><div class="tr-row"><div class="tr-code"><code>(hE : <span class="lk3">ProEtale</span>.<wbr>IsAdicLisseSheaf E)</code></div><div class="tr-zh">hE 是显式证明项参数，类型是命题「E 是 lisse 层」，调用方必须显式传入该证明</div></div><div class="tr-row"><div class="tr-code"><code>(w : <span class="lk3">ℝ</span>)</code></div><div class="tr-zh">w 是类型为 ℝ 的显式实数参数（不要求非负或为整数），作为逐点权重的上界</div></div><div class="tr-extra"><span>上游与语法注记</span>类型说明：IsAdicLisseSheaf E 是 Prop，hE 是该命题的项；下游构造 geometricFiberPullback 通过 hE 的类型隐式推断出层 E。</div></div></details><details class="lean-block" id="lb-41"><summary><div class="lb-code"><span class="cline" data-ln="41"><i>41</i><span>    (hw : <span class="lk3">WeilSheaf</span>.<wbr>HasWeightsAtMost ι</span></span><span class="cline" data-ln="42"><i>42</i><span>      (<span class="lk3">WeilSheaf</span>.<wbr>geometricFiberPullback hE : <span class="lk3">WeilSheaf</span> k ℓ (affineLine k)) w) :</span></span></div><div class="lb-sum"><span>逐点权重假设 hw（作用于 E 的几何纤维拉回）</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code>(hw : <span class="lk3">WeilSheaf</span>.<wbr>HasWeightsAtMost ι</code></div><div class="tr-zh">hw 是显式证明项参数，命题为：在嵌入 ι 下，下方 Weil 层满足逐点权重上界条件</div></div><div class="tr-row"><div class="tr-code"><code>(<span class="lk3">WeilSheaf</span>.<wbr>geometricFiberPullback hE : <span class="lk3">WeilSheaf</span> k ℓ (affineLine k))</code></div><div class="tr-zh">由 hE 构造 E 到几何纤维上的拉回（自带几何 Frobenius 作用）；括号内 `: WeilSheaf k ℓ (affineLine k)` 是类型标注，用于钉死隐式参数推断</div></div><div class="tr-row"><div class="tr-code"><code>w) :</code></div><div class="tr-zh">逐点权重上界取 w（展开定义即：对每个闭点 x，茎上每个特征值 γ 满足 |ι(γ)| ≤ (q_x)^(w/2)）；右括号结束 hw，末尾 `:` 引出定理结论类型</div></div><div class="tr-extra"><span>上游与语法注记</span>上游定义（WeilSheaf/Stalk.lean L336–338）：∀ x : X.finitePoints, (F.stalk x).HasWeightsAtMost ι (residueCard x.1) w；若闭点次数为 d，则底数 q_x = q^d。</div></div></details><details class="lean-block" id="lb-43"><summary><div class="lb-code"><span class="cline" data-ln="43"><i>43</i><span>    <span class="lk3">FrobeniusModule</span>.<wbr>HasWeightsAtMostOver k ι</span></span><span class="cline" data-ln="44"><i>44</i><span>      (<span class="lk3">WeilSheaf</span>.<wbr>compactlySupportedCohomology</span></span><span class="cline" data-ln="45"><i>45</i><span>        (<span class="lk3">WeilSheaf</span>.<wbr>geometricFiberPullback hE : <span class="lk3">WeilSheaf</span> k ℓ (affineLine k)) 1) (w + 1) <span class="lk2">:=</span></span></span><span class="cline" data-ln="46"><i>46</i><span>    <span class="lk1">open</span> <span class="lk3">Filter</span> <span class="lk1">in</span> <span class="lk1">by</span></span></span></div><div class="lb-sum"><span>定理结论：H¹_c 的权重至多为 w + 1；进入 Filter 局部命名空间与 tactic 证明</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk3">FrobeniusModule</span>.<wbr>HasWeightsAtMostOver k ι</code></div><div class="tr-zh">结论谓词：下方 Frobenius 模在基域 k（底数 q = Nat.card k）与嵌入 ι 下具有权重上界</div></div><div class="tr-row"><div class="tr-code"><code>(<span class="lk3">WeilSheaf</span>.<wbr>compactlySupportedCohomology (<span class="lk3">WeilSheaf</span>.<wbr>geometricFiberPullback hE : <span class="lk3">WeilSheaf</span> k ℓ (affineLine k)) 1)</code></div><div class="tr-zh">对 E 的几何纤维拉回取紧支撑上同调，末尾参数 `1` 指定上同调次数，返回 H¹_c 对应的 FrobeniusModule</div></div><div class="tr-row"><div class="tr-code"><code>(w + 1) <span class="lk2">:=</span></code></div><div class="tr-zh">权重上界为 w + 1（展开即 ∀ 特征值 α, ‖ι α‖ ≤ q^((w+1)/2)）；`:=` 之后开始构造该结论类型的证明项</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">open</span> <span class="lk3">Filter</span> <span class="lk1">in</span> <span class="lk1">by</span></code></div><div class="tr-zh">局部打开 Filter 命名空间（使 Tendsto、atTop、nhds 可无前缀书写）；`by` 切换到 tactic 证明模式</div></div><div class="tr-extra"><span>上游与语法注记</span>上游定义（FrobeniusModule.lean L124–125, L209–211）：HasWeightsAtMostOver k ι M s 展开为 ∀ α, M.frobeniusEnd.HasEigenvalue α → ‖ι α‖ ≤ (Nat.card k : ℝ)^(s/2)。</div></div></details></div><div class="lean-phase" id="phase-02"><div class="lp-head"><span>02</span>局部绑定与滤子极限：把不等式归约为充分大的 n</div><details class="lean-block" id="lb-47"><summary><div class="lb-code"><span class="cline" data-ln="47"><i>47</i><span>  <span class="lk1">let</span> F <span class="lk2">:=</span> <span class="lk3">WeilSheaf</span>.<wbr>geometricFiberPullback (k₀ <span class="lk2">:=</span> k) hE</span></span><span class="cline" data-ln="48"><i>48</i><span>  <span class="lk1">let</span> V <span class="lk2">:=</span> <span class="lk3">WeilSheaf</span>.<wbr>compactlySupportedCohomology F 1</span></span><span class="cline" data-ln="49"><i>49</i><span>  <span class="lk1">let</span> q : <span class="lk3">ℝ</span> <span class="lk2">:=</span> <span class="lk3">Nat</span>.<wbr>card k</span></span><span class="cline" data-ln="50"><i>50</i><span>  <span class="lk1">have</span> hq : 0 &lt; q <span class="lk2">:=</span> <span class="lk3">Nat</span>.<wbr>cast_<wbr>pos.<wbr>mpr <span class="lk3">Nat</span>.<wbr>card_<wbr>pos</span></span><span class="cline" data-ln="51"><i>51</i><span>  <span class="lk1">let</span> b <span class="lk2">:=</span> (w + 1) / 2</span></span></div><div class="lb-sum"><span>let 局部定义 F、V、q、b，并用 have 建立正性证明项 hq : 0 &lt; q</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">let</span> F <span class="lk2">:=</span> <span class="lk3">WeilSheaf</span>.<wbr>geometricFiberPullback (k₀ <span class="lk2">:=</span> k) hE</code></div><div class="tr-zh">局部定义 F 为 E 的几何纤维拉回；`(k₀ := k)` 用命名参数显式传入基域 k，E 由 hE 类型自动推断</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">let</span> V <span class="lk2">:=</span> <span class="lk3">WeilSheaf</span>.<wbr>compactlySupportedCohomology F 1</code></div><div class="tr-zh">局部定义 V 为 F 的一阶紧支撑上同调 H¹_c（带 Frobenius 作用）</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">let</span> q : <span class="lk3">ℝ</span> <span class="lk2">:=</span> <span class="lk3">Nat</span>.<wbr>card k</code></div><div class="tr-zh">局部定义实数 q，类型为 ℝ；右侧 Nat.card k : ℕ，Lean 自动插入自然数到实数的强制转换（coercion）</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hq : 0 &lt; q <span class="lk2">:=</span> <span class="lk3">Nat</span>.<wbr>cast_<wbr>pos.<wbr>mpr <span class="lk3">Nat</span>.<wbr>card_<wbr>pos</code></div><div class="tr-zh">建立局部事实 hq : 0 &lt; q；Nat.card_pos 给出 (0 : ℕ) &lt; Nat.card k，用等价引理 Nat.cast_pos 的反向 `.mpr` 转为 ℝ 中的正性</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">let</span> b <span class="lk2">:=</span> (w + 1) / 2</code></div><div class="tr-zh">局部定义目标指数 b := (w + 1) / 2，待证上界即 q ^ b</div></div><div class="tr-extra"><span>上游与语法注记</span>hq 在后文复用两次：hq.ne&#x27;（q ≠ 0）用于实数幂连续性，hq.le（0 ≤ q）用于幂非负与合并指数。</div></div></details><details class="lean-block" id="lb-52"><summary><div class="lb-code"><span class="cline" data-ln="52"><i>52</i><span>  <span class="lk1">change</span> V.<wbr>HasWeightsAtMost ι (<span class="lk3">Nat</span>.<wbr>card k) (w + 1)</span></span><span class="cline" data-ln="53"><i>53</i><span>  <span class="lk1">intro</span> α hα</span></span></div><div class="lb-sum"><span>change 按定义归约目标，intro 引入任意特征值 α 及其证明 hα</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">change</span> V.<wbr>HasWeightsAtMost ι (<span class="lk3">Nat</span>.<wbr>card k) (w + 1)</code></div><div class="tr-zh">用定义等价（defeq）的新形式替换当前目标：点记法 `V.HasWeightsAtMost` 将 V 填入模参数，并显式展开底数 Nat.card k</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">intro</span> α hα</code></div><div class="tr-zh">引入全称量词变量 α 与蕴含前提 `hα : V.frobeniusEnd.HasEigenvalue α`；剩余目标变为 `‖ι α‖ ≤ q ^ b`</div></div></div></details><details class="lean-block" id="lb-54"><summary><div class="lb-code"><span class="cline" data-ln="54"><i>54</i><span>  <span class="lk1">have</span> hlim : Tendsto (<span class="lk1">fun</span> n : <span class="lk3">ℕ</span> <span class="lk2">↦</span> b + (3 / 2 : <span class="lk3">ℝ</span>) / n) atTop (nhds b) <span class="lk2">:=</span> <span class="lk1">by</span></span></span><span class="cline" data-ln="55"><i>55</i><span>    <span class="lk1">simpa</span> <span class="lk1">only</span> [add_<wbr>zero] <span class="lk1">using</span></span></span><span class="cline" data-ln="56"><i>56</i><span>      (tendsto_<wbr>const_<wbr>nhds (x <span class="lk2">:=</span> b)).<wbr>add (tendsto_<wbr>const_<wbr>div_<wbr>atTop_<wbr>nhds_<wbr>zero_<wbr>nat (3 / 2 : <span class="lk3">ℝ</span>))</span></span></div><div class="lb-sum"><span>构造极限证明项 hlim：b + (3/2)/n → b</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hlim : Tendsto (<span class="lk1">fun</span> n : <span class="lk3">ℕ</span> <span class="lk2">↦</span> b + (3 / 2 : <span class="lk3">ℝ</span>) / n) atTop (nhds b) <span class="lk2">:=</span> <span class="lk1">by</span></code></div><div class="tr-zh">声明局部极限事实 hlim：函数 `fun n : ℕ ↦ b + (3 / 2 : ℝ) / n`（显式标 `: ℝ` 防止 ℕ 整除截断）在 n → +∞（atTop）时趋于 b 的邻域滤子 nhds b</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">simpa</span> <span class="lk1">only</span> [add_<wbr>zero] <span class="lk1">using</span></code></div><div class="tr-zh">以仅含规则 `add_zero`（b + 0 = b）的化简器匹配目标，并用 `using` 后的证明项闭合</div></div><div class="tr-row"><div class="tr-code"><code>(tendsto_<wbr>const_<wbr>nhds (x <span class="lk2">:=</span> b)).<wbr>add</code></div><div class="tr-zh">常数序列收敛 `b → b`（显式命名参数 `x := b`），通过点记法 `.add` 与下一项极限相加</div></div><div class="tr-row"><div class="tr-code"><code>(tendsto_<wbr>const_<wbr>div_<wbr>atTop_<wbr>nhds_<wbr>zero_<wbr>nat (3 / 2 : <span class="lk3">ℝ</span>))</code></div><div class="tr-zh">Mathlib 引理：实常数 (3/2 : ℝ) 除以自然数 n 在 atTop 下趋于 0；相加得极限 b + 0，由上行 simpa 化为 b</div></div></div></details><details class="lean-block" id="lb-57"><summary><div class="lb-code"><span class="cline" data-ln="57"><i>57</i><span>  <span class="lk1">apply</span> ge_<wbr>of_<wbr>tendsto ((<span class="lk3">Real</span>.<wbr>continuous_<wbr>const_<wbr>rpow hq.<wbr>ne&#x27;).<wbr>continuousAt.<wbr>tendsto.<wbr>comp hlim)</span></span></div><div class="lb-sum"><span>apply ge_of_tendsto + 复合连续性：将目标归约为最终不等式</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">apply</span> ge_<wbr>of_<wbr>tendsto</code></div><div class="tr-zh">反向应用引理 ge_of_tendsto：欲证 `‖ι α‖ ≤ q ^ b`，只需给出收敛到 q ^ b 的序列，并证明它最终 ≥ ‖ι α‖</div></div><div class="tr-row"><div class="tr-code"><code>((<span class="lk3">Real</span>.<wbr>continuous_<wbr>const_<wbr>rpow hq.<wbr>ne&#x27;).<wbr>continuousAt.<wbr>tendsto.<wbr>comp hlim)</code></div><div class="tr-zh">点记法链：由 `hq.ne&#x27;` (q ≠ 0) 得 x ↦ q ^ x 全局连续 → `.continuousAt` 取 b 处连续 → `.tendsto` 转为滤子极限 → `.comp hlim` 与指数序列复合，证得 q^(b + 3/(2n)) → q^b</div></div><div class="tr-extra"><span>上游与语法注记</span>apply 执行后，极限前提已由括号内证明项满足，唯一剩余目标是滤子事件 `∀ᶠ n in atTop, ‖ι α‖ ≤ q ^ (b + (3/2)/n)`。</div></div></details></div><div class="lean-phase" id="phase-03"><div class="lp-head"><span>03</span>张量幂构造：Künneth 单射嵌入 + 命题 1.5 上界</div><details class="lean-block" id="lb-58"><summary><div class="lb-code"><span class="cline" data-ln="58"><i>58</i><span>  <span class="lk1">filter_<wbr>upwards</span> [eventually_<wbr>ge_<wbr>atTop 2] <span class="lk1">with</span> n hn</span></span><span class="cline" data-ln="59"><i>59</i><span>  <span class="lk1">have</span> hn₀ : 0 &lt; n <span class="lk2">:=</span> lt_<wbr>of_<wbr>lt_<wbr>of_<wbr>le <span class="lk3">Nat</span>.<wbr>zero_<wbr>lt_<wbr>two hn</span></span></div><div class="lb-sum"><span>filter_upwards 取 n ≥ 2 尾部，并推导正性证明项 hn₀ : 0 &lt; n</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">filter_<wbr>upwards</span> [eventually_<wbr>ge_<wbr>atTop 2] <span class="lk1">with</span> n hn</code></div><div class="tr-zh">在 atTop 滤子下引入已知最终成立的事件 `eventually_ge_atTop 2`（n 充分大则 2 ≤ n），用 `with n hn` 引入固定 `n : ℕ` 与 `hn : 2 ≤ n`，剥去最终量词</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hn₀ : 0 &lt; n <span class="lk2">:=</span> lt_<wbr>of_<wbr>lt_<wbr>of_<wbr>le <span class="lk3">Nat</span>.<wbr>zero_<wbr>lt_<wbr>two hn</code></div><div class="tr-zh">串联 `Nat.zero_lt_two` (0 &lt; 2) 与 `hn` (2 ≤ n)，构造局部事实 `hn₀ : 0 &lt; n`（供后文 positiveTensorPower 及 `hn₀.ne&#x27;` 使用）</div></div></div></details><details class="lean-block" id="lb-60"><summary><div class="lb-code"><span class="cline" data-ln="60"><i>60</i><span>  <span class="lk1">obtain</span> ⟨u, hu, hcomm⟩ <span class="lk2">:=</span> affineLineCompactSupportKunnethInjection F</span></span><span class="cline" data-ln="61"><i>61</i><span>    (<span class="lk3">WeilSheaf</span>.<wbr>isLisse_<wbr>geometricFiberPullback hE) n hn</span></span></div><div class="lb-sum"><span>obtain 解构 Künneth 嵌入定理，取出线性单射 u 与交换性 hcomm</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">obtain</span> ⟨u, hu, hcomm⟩ <span class="lk2">:=</span></code></div><div class="tr-zh">解构右侧返回的存在与合取命题（∃ u, Injective u ∧ Commutes），绑定线性映射 u、单射证明 hu、与 Frobenius 可交换证明 hcomm</div></div><div class="tr-row"><div class="tr-code"><code>affineLineCompactSupportKunnethInjection F</code></div><div class="tr-zh">调用本项目引理：将 V 的 n 次张量幂嵌入 F 的 n 次外张量幂的第 n 阶紧支撑上同调 W</div></div><div class="tr-row"><div class="tr-code"><code>(<span class="lk3">WeilSheaf</span>.<wbr>isLisse_<wbr>geometricFiberPullback hE) n hn</code></div><div class="tr-zh">依次传入三个显式参数：由 hE 推出的「F 仍为 lisse」证明项、次数 n、以及 `hn : 2 ≤ n`</div></div><div class="tr-extra"><span>上游与语法注记</span>接口设计要点：下游证明只需要单射 hu 与交换性 hcomm，无需展开整个 Künneth 分解。</div></div></details><details class="lean-block" id="lb-62"><summary><div class="lb-code"><span class="cline" data-ln="62"><i>62</i><span>  <span class="lk1">have</span> hW <span class="lk2">:=</span> affineLineExternalTensorPower_<wbr>hnc_<wbr>hasWeightsAtMost k ℓ ι E hE w hw n hn</span></span></div><div class="lb-sum"><span>调用命题 1.5，取得外张量幂上同调 W 的权重界 hW</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hW <span class="lk2">:=</span> affineLineExternalTensorPower_<wbr>hnc_<wbr>hasWeightsAtMost</code></div><div class="tr-zh">调用命题 1.5（ExternalTensorPowerWeightBound.lean），将结果绑定为 hW：W 的权重至多为 n(w + 1) + 3</div></div><div class="tr-row"><div class="tr-code"><code>k ℓ ι</code></div><div class="tr-zh">传入显式参数 k、ℓ、ι；对应的 [Field k] [Finite k] [Fact ℓ.Prime] [Fact (ringChar k ≠ ℓ)] 由 Lean 从当前上下文实例自动合成</div></div><div class="tr-row"><div class="tr-code"><code>E hE w hw</code></div><div class="tr-zh">原样透传算术层 E、lisse 证明 hE、权重界 w 及逐点界证明 hw</div></div><div class="tr-row"><div class="tr-code"><code>n hn</code></div><div class="tr-zh">传入张量次数 n 与 `hn : 2 ≤ n`（注意命题 1.5 要求 2 ≤ n，仅有 0 &lt; n 不够）</div></div></div></details><details class="lean-block" id="lb-63"><summary><div class="lb-code"><span class="cline" data-ln="63"><i>63</i><span>  <span class="lk1">have</span> hpow <span class="lk2">:=</span> <span class="lk3">FrobeniusModule</span>.<wbr>HasWeightsAtMost.<wbr>of_<wbr>injective</span></span><span class="cline" data-ln="64"><i>64</i><span>    (M <span class="lk2">:=</span> V.<wbr>positiveTensorPower n hn₀) u hcomm hu hW (α <span class="lk2">^</span> n)</span></span><span class="cline" data-ln="65"><i>65</i><span>    (<span class="lk3">FrobeniusModule</span>.<wbr>hasEigenvalue_<wbr>positiveTensorPower hα n hn₀)</span></span></div><div class="lb-sum"><span>沿单射 u 将 W 的权重界拉回 V^⊗n，并特化到特征值 α^n 得 hpow</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hpow <span class="lk2">:=</span> <span class="lk3">FrobeniusModule</span>.<wbr>HasWeightsAtMost.<wbr>of_<wbr>injective</code></div><div class="tr-zh">调用单射保权重界引理，并立即特化到特征值 α^n，结果绑定为 `hpow : ‖ι (α ^ n)‖ ≤ q ^ ((n(w+1)+3)/2)`</div></div><div class="tr-row"><div class="tr-code"><code>(M <span class="lk2">:=</span> V.<wbr>positiveTensorPower n hn₀)</code></div><div class="tr-zh">用命名参数显式指定源模 M 为 V 的正次数张量幂（构造时必须传入 `hn₀ : 0 &lt; n`）</div></div><div class="tr-row"><div class="tr-code"><code>u hcomm hu hW</code></div><div class="tr-zh">依次传入线性映射 u、Frobenius 交换证明 hcomm、单射证明 hu、以及目标空间 W 的权重界 hW</div></div><div class="tr-row"><div class="tr-code"><code>(α <span class="lk2">^</span> n)</code></div><div class="tr-zh">将全称权重界特化到具体标量 `α ^ n`</div></div><div class="tr-row"><div class="tr-code"><code>(<span class="lk3">FrobeniusModule</span>.<wbr>hasEigenvalue_<wbr>positiveTensorPower hα n hn₀)</code></div><div class="tr-zh">传入证明项：由 `hα` 与 `hn₀ : 0 &lt; n` 证明 `α ^ n` 确为 `V.positiveTensorPower n hn₀` 上 Frobenius 的特征值</div></div></div></details></div><div class="lean-phase" id="phase-04"><div class="lp-head"><span>04</span>实数幂改写与指数代数：用 hexp 和 hpow 闭合目标</div><details class="lean-block" id="lb-66"><summary><div class="lb-code"><span class="cline" data-ln="66"><i>66</i><span>  <span class="lk1">rw</span> [map_<wbr>pow, norm_<wbr>pow] <span class="lk1">at</span> hpow</span></span><span class="cline" data-ln="67"><i>67</i><span>  <span class="lk1">apply</span> le_<wbr>of_<wbr>pow_<wbr>le_<wbr>pow_<wbr>left₀ hn₀.<wbr>ne&#x27; (<span class="lk3">Real</span>.<wbr>rpow_<wbr>nonneg hq.<wbr>le _<wbr>)</span></span><span class="cline" data-ln="68"><i>68</i><span>  <span class="lk1">rw</span> [<span class="lk2">←</span> <span class="lk3">Real</span>.<wbr>rpow_<wbr>mul_<wbr>natCast hq.<wbr>le]</span></span></div><div class="lb-sum"><span>改写 hpow 的幂与范数，并将待证目标转为 n 次幂比较</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">rw</span> [map_<wbr>pow, norm_<wbr>pow] <span class="lk1">at</span> hpow</code></div><div class="tr-zh">`at hpow` 指定只改写假设 hpow：先后用环同态保幂 `map_pow` 与范数保幂 `norm_pow`，把 `‖ι (α ^ n)‖` 改写为 `‖ι α‖ ^ n`</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">apply</span> le_<wbr>of_<wbr>pow_<wbr>le_<wbr>pow_<wbr>left₀ hn₀.<wbr>ne&#x27; (<span class="lk3">Real</span>.<wbr>rpow_<wbr>nonneg hq.<wbr>le _<wbr>)</code></div><div class="tr-zh">反向归约目标 `A ≤ B` 为 `A ^ n ≤ B ^ n`：传入 `hn₀.ne&#x27;` (n ≠ 0) 与右侧非负证明 `Real.rpow_nonneg hq.le _`（`_` 占位符让 Lean 从目标自动推断指数）</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">rw</span> [<span class="lk2">←</span> <span class="lk3">Real</span>.<wbr>rpow_<wbr>mul_<wbr>natCast hq.<wbr>le]</code></div><div class="tr-zh">无 `at` 默认改写待证目标；`←` 表示从右向左应用恒等式 `q^(x * n) = (q^x)^n`，将右侧 `(q^(b + (3/2)/n))^n` 合并为 `q^((b + (3/2)/n) * n)`</div></div></div></details><details class="lean-block" id="lb-69"><summary><div class="lb-code"><span class="cline" data-ln="69"><i>69</i><span>  <span class="lk1">have</span> hnR : (n : <span class="lk3">ℝ</span>) <span class="lk2">≠</span> 0 <span class="lk2">:=</span> <span class="lk3">Nat</span>.<wbr>cast_<wbr>ne_<wbr>zero.<wbr>mpr hn₀.<wbr>ne&#x27;</span></span><span class="cline" data-ln="70"><i>70</i><span>  <span class="lk1">have</span> hexp : (b + (3 / 2 : <span class="lk3">ℝ</span>) / n) * n = ((n : <span class="lk3">ℝ</span>) * (w + 1) + 3) / 2 <span class="lk2">:=</span> <span class="lk1">by</span></span></span><span class="cline" data-ln="71"><i>71</i><span>    <span class="lk1">rw</span> [add_<wbr>mul, div_<wbr>mul_<wbr>cancel₀ _<wbr> hnR]</span></span><span class="cline" data-ln="72"><i>72</i><span>    <span class="lk1">dsimp</span> [b]</span></span><span class="cline" data-ln="73"><i>73</i><span>    <span class="lk1">ring</span></span></span></div><div class="lb-sum"><span>推导实数非零 hnR，并用 rw / dsimp / ring 证明两边指数相等 hexp</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hnR : (n : <span class="lk3">ℝ</span>) <span class="lk2">≠</span> 0 <span class="lk2">:=</span> <span class="lk3">Nat</span>.<wbr>cast_<wbr>ne_<wbr>zero.<wbr>mpr hn₀.<wbr>ne&#x27;</code></div><div class="tr-zh">将自然数非零 `hn₀.ne&#x27;` 通过 `Nat.cast_ne_zero.mpr` 转换为实数非零证明 `hnR : (n : ℝ) ≠ 0`（供实数约分使用）</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">have</span> hexp : (b + (3 / 2 : <span class="lk3">ℝ</span>) / n) * n = ((n : <span class="lk3">ℝ</span>) * (w + 1) + 3) / 2 <span class="lk2">:=</span> <span class="lk1">by</span></code></div><div class="tr-zh">声明局部指数等式 `hexp`，进入子 tactic 块证明</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">rw</span> [add_<wbr>mul, div_<wbr>mul_<wbr>cancel₀ _<wbr> hnR]</code></div><div class="tr-zh">`add_mul` 分配乘法得 `b * n + (3/2)/n * n`；`div_mul_cancel₀ _ hnR` 凭 `hnR` 消去实数分母 n（`_` 自动推断分子）</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">dsimp</span> [b]</code></div><div class="tr-zh">仅展开局部 let 定义 `b` 为 `(w + 1) / 2`（不展开其余定义）</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">ring</span></code></div><div class="tr-zh">调用交换环算术决策程序，自动规范化并闭合两边代数恒等式</div></div></div></details><details class="lean-block" id="lb-74"><summary><div class="lb-code"><span class="cline" data-ln="74"><i>74</i><span>  <span class="lk1">rw</span> [hexp]</span></span><span class="cline" data-ln="75"><i>75</i><span>  <span class="lk1">exact</span> hpow</span></span></div><div class="lb-sum"><span>用 hexp 改写目标指数，以 exact hpow 闭合证明</span><b class="lb-toggle" aria-hidden="true"></b></div></summary><div class="tr-table"><div class="tr-row"><div class="tr-code"><code><span class="lk1">rw</span> [hexp]</code></div><div class="tr-zh">用刚刚证出的等式 `hexp` 改写待证目标的指数，使目标与第 66 行改写后的 `hpow` 类型完全一致</div></div><div class="tr-row"><div class="tr-code"><code><span class="lk1">exact</span> hpow</code></div><div class="tr-zh">直接交付证明项 `hpow` 闭合当前目标；沿前面的 `apply` 与 `intro` 自动回推，完成全称定理的证明</div></div></div></details></div>
+    </div>
+
+    <div class="lean-foot">
+      <span>源码指纹：WeilII 公开版 <code>80cf3549</code> · <code>AffineLineWeightBound.lean</code> L38–75 · SHA-256 前缀 <code>8558294f</code></span>
+      <details class="raw-src">
+        <summary>查看完整模块源文件（含 import 与文档注释）</summary>
+        <pre>module
+
+import WeilConjectures.CategoryTheory.Endofunctor.IsoAlgebraCreatesLimits
+public import WeilConjectures.Mathlib.AlgebraicGeometry.AffineSpace
+public import WeilConjectures.WeilSheaf.Cohomology
+public import WeilConjectures.WeilSheaf.GeometricFiberPullback
+import Mathlib.Analysis.SpecificLimits.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
+import WeilConjectures.ZetaLinearAlgebra.FrobeniusModule.Map
+import WeilConjectures.ZetaLinearAlgebra.FrobeniusModule.Tensor
+import WeilII.LinearAlgebra.PositiveTensorPowerEigenvalue
+import WeilII.Paper.AffineLineCompactSupportKunnethInjection
+import WeilII.Targets.ExternalTensorPowerWeightBound
+
+/-!
+# The weight bound for the affine line
+
+Dingxin Zhang, *On an elementary proof of Weil II*, Theorem 1.1 (pp. 1–2).
+-/
+
+open AlgebraicGeometry
+
+namespace WeilII
+
+/-- Zhang, Theorem 1.1. Let `q` be the size of the finite field `k`. If a lisse
+sheaf `E` on the affine line over `k` has pointwise weight at most `w`, then every
+geometric Frobenius eigenvalue on its geometric `H¹_c` has weight at most `w + 1`.
+
+Proof (Zhang, p. 2). Fix an eigenvalue α on this cohomology group and a nonzero
+eigenvector v. For every n ≥ 2, the compactly supported Künneth isomorphism identifies
+the tensor product of n copies of H¹_c with the (1,…,1) summand in degree n for the
+external tensor power of E. The inclusion is Frobenius-equivariant. The pure tensor
+of n copies of v is nonzero, since a linear functional taking v to 1 has tensor power
+taking this tensor to 1. Frobenius acts on it by αⁿ. Proposition 1.5 therefore gives
+|ι(α)|ⁿ ≤ q^((n(w+1)+3)/2). Taking the positive integer n-th root gives
+|ι(α)| ≤ q^((w+1)/2 + 3/(2n)). As n tends to infinity, continuity of the real power
+at positive base q gives the bound |ι(α)| ≤ q^((w+1)/2). -/
+public theorem affineLine_h1c_hasWeightsAtMost (k : Type*) [Field k] [Finite k]
+    (ℓ : ℕ) [Fact ℓ.Prime] [Fact (ringChar k ≠ ℓ)] (ι : PadicAlgCl ℓ →+* ℂ)
+    (E : ProEtale.AdicSheaf ℓ (affineLine k)) (hE : ProEtale.IsAdicLisseSheaf E) (w : ℝ)
+    (hw : WeilSheaf.HasWeightsAtMost ι
+      (WeilSheaf.geometricFiberPullback hE : WeilSheaf k ℓ (affineLine k)) w) :
+    FrobeniusModule.HasWeightsAtMostOver k ι
+      (WeilSheaf.compactlySupportedCohomology
+        (WeilSheaf.geometricFiberPullback hE : WeilSheaf k ℓ (affineLine k)) 1) (w + 1) :=
+    open Filter in by
+  let F := WeilSheaf.geometricFiberPullback (k₀ := k) hE
+  let V := WeilSheaf.compactlySupportedCohomology F 1
+  let q : ℝ := Nat.card k
+  have hq : 0 &lt; q := Nat.cast_pos.mpr Nat.card_pos
+  let b := (w + 1) / 2
+  change V.HasWeightsAtMost ι (Nat.card k) (w + 1)
+  intro α hα
+  have hlim : Tendsto (fun n : ℕ ↦ b + (3 / 2 : ℝ) / n) atTop (nhds b) := by
+    simpa only [add_zero] using
+      (tendsto_const_nhds (x := b)).add (tendsto_const_div_atTop_nhds_zero_nat (3 / 2 : ℝ))
+  apply ge_of_tendsto ((Real.continuous_const_rpow hq.ne&#x27;).continuousAt.tendsto.comp hlim)
+  filter_upwards [eventually_ge_atTop 2] with n hn
+  have hn₀ : 0 &lt; n := lt_of_lt_of_le Nat.zero_lt_two hn
+  obtain ⟨u, hu, hcomm⟩ := affineLineCompactSupportKunnethInjection F
+    (WeilSheaf.isLisse_geometricFiberPullback hE) n hn
+  have hW := affineLineExternalTensorPower_hnc_hasWeightsAtMost k ℓ ι E hE w hw n hn
+  have hpow := FrobeniusModule.HasWeightsAtMost.of_injective
+    (M := V.positiveTensorPower n hn₀) u hcomm hu hW (α ^ n)
+    (FrobeniusModule.hasEigenvalue_positiveTensorPower hα n hn₀)
+  rw [map_pow, norm_pow] at hpow
+  apply le_of_pow_le_pow_left₀ hn₀.ne&#x27; (Real.rpow_nonneg hq.le _)
+  rw [← Real.rpow_mul_natCast hq.le]
+  have hnR : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn₀.ne&#x27;
+  have hexp : (b + (3 / 2 : ℝ) / n) * n = ((n : ℝ) * (w + 1) + 3) / 2 := by
+    rw [add_mul, div_mul_cancel₀ _ hnR]
+    dsimp [b]
+    ring
+  rw [hexp]
+  exact hpow
+
+end WeilII
+</pre>
+      </details>
+    </div>
+  </div>
+
+  <div class="act2-bottom">
+    <div class="semantic-box" id="act-2-semantic">
+      <div class="sb-tag">人必须亲自把关的语义审计</div>
+      <h3>为什么原文遍历「所有有限扩域上的点」，代码只查「闭点」就够了？</h3>
+      <p>单看定理签名里的 <code>WeilSheaf.HasWeightsAtMost</code> 根本看不出它遍历哪些点；必须展开上游定义（<code>weil-conjectures 497f33d9 · WeilSheaf/Stalk.lean</code> L336–338）：</p>
+      <pre class="sem-def">∀ x : X.finitePoints,
+  (F.stalk x).HasWeightsAtMost ι ((X ↘ Spec (CommRingCat.of k₀)).residueCard x.1) w</pre>
+      <p class="sem-why"><code>X.finitePoints</code> 遍历的是所有剩余域有限的<b>闭点</b>（底数取该闭点的剩余域大小 <code>residueCard x.1</code> = <i>q</i><sup><i>d</i></sup>）。内核只验证「在此定义下证明没错」，不知道它是否忠实原文——若定义漏掉 <i>d</i> ≥ 2 的闭点，编译照样全绿。因此人必须核对双向等价：</p>
+      <div class="sem-calc">
+        <div><b>正向（闭点 ⇒ 扩域点）</b><p>例：闭点次数 <i>d</i> = 2，在 <i>m</i> = 6 次扩域上给出点，Frobenius 取 <i>m/d</i> = 3 次幂：<br><code>|ι(γ³)| = |ι(γ)|³ ≤ (q²)<sup>3w/2</sup> = q<sup>3w</sup></code></p></div>
+        <div><b>反向（扩域点 ⇒ 闭点）</b><p>对每个闭点取它自己的剩余域（令 <i>m</i> = <i>d</i>），指数倍数为 1，直接恢复闭点界。若只查基域 <i>k</i>-有理点（<i>d</i> = 1），就会漏掉高次闭点！</p></div>
+      </div>
+      <div class="sem-cmd">
+        <code>import WeilII.Targets.AffineLineWeightBound</code>
+        <code>#check WeilII.affineLine_h1c_hasWeightsAtMost</code>
+        <code>#print axioms WeilII.affineLine_h1c_hasWeightsAtMost</code>
+      </div>
+    </div>
+
+    <div class="doc-life" id="act-2-docs">
+      <div class="sb-tag">工程目录与文档生命周期</div>
+      <div class="dl-title-row">
+        <h3>别按目录死记——按「有效范围与何时失效」管理文档</h3>
+        <div class="dir-tabs" role="tablist" aria-label="切换示意目录与 WeilII 实际目录">
+          <button role="tab" aria-selected="true" data-dirtab="ideal">通用示意目录</button>
+          <button role="tab" aria-selected="false" data-dirtab="weilii">WeilII 实际目录</button>
+        </div>
+      </div>
+      <div class="tree-split">
+        <div class="dir-panels">
+          <pre class="dir-tree" data-dirtab-panel="ideal"><span class="dt-h"># 通用教学示意（非 WeilII 实际目录）</span>
+project/
+├── Papers/              <span class="dt-c"># 论文专有实现</span>
+├── Theory/              <span class="dt-c"># 可复用理论库</span>
+├── docs/
+│   ├── blueprint/       <span class="dt-c"># 证明蓝图与依赖</span>
+│   ├── semantics/       <span class="dt-c"># 原文 ↔ Lean 映射</span>
+│   ├── interfaces/      <span class="dt-c"># 表示约定与接口</span>
+│   └── decisions/       <span class="dt-c"># 路线选型记录</span>
+├── tasks/               <span class="dt-c"># 任务边界与验收条件</span>
+├── runs/                <span class="dt-c"># 单次运行现场与交接</span>
+├── AGENTS.md            <span class="dt-c"># 公共规范</span>
+├── lean-toolchain       <span class="dt-c"># Lean 4.35.0</span>
+└── lake-manifest.json   <span class="dt-c"># 依赖版本锁</span></pre>
+          <pre class="dir-tree" data-dirtab-panel="weilii" hidden><span class="dt-h"># WeilII 实际仓库（公开版 80cf3549 + 内部工作区）</span>
+WeilII-Formalization/
+├── WeilII/
+│   ├── Targets/         <span class="dt-c"># 7 个交付目标源码</span>
+│   ├── Paper/           <span class="dt-c"># 论文支撑模块（共 388 模块）</span>
+│   └── LinearAlgebra/   <span class="dt-c"># 正张量幂等基础引理</span>
+├── docs/                <span class="dt-c"># project-report / mathematics</span>
+│                        <span class="dt-c"># proof-guide / resources.tsv</span>
+├── traces/              <span class="dt-c"># index.json &amp; 压缩依赖闭包</span>
+├── lean-toolchain       <span class="dt-c"># Lean 4.35.0</span>
+├── lakefile.toml        <span class="dt-c"># 构建配置</span>
+├── lake-manifest.json   <span class="dt-c"># Mathlib 56a0 + 上游 497f</span>
+└── <span class="dt-c">[仅内部工作区]</span>
+    ├── coord/           <span class="dt-c"># tasks / deliveries / audits</span>
+    └── tools/           <span class="dt-c"># dispatch / accept / ecs_compute</span></pre>
+        </div>
+        <div class="life-list">
+          <div><b>一次运行</b><span>目标、尝试记录、失败现场、交接摘要</span><em>运行结束或状态改变即失效</em></div>
+          <div><b>一个任务</b><span>定理卡片、约束、允许修改范围、验收条件</span><em>任务重新定义时失效</em></div>
+          <div><b>一篇论文</b><span>语义地图、证明蓝图、总进度、依赖图</span><em>解释或结构变化时更新</em></div>
+          <div><b>一个理论库</b><span>接口说明、表示约定、设计决策、示例</span><em>接口或版本变更时更新</em></div>
+          <div><b>整个项目</b><span>公共规范、贡献流程、信任策略、权责</span><em>项目治理规则变更时更新</em></div>
+        </div>
+      </div>
+      <p class="doc-warn"><b>关键原则：</b>目录只是示意，不同工程的命名各异；真正重要的是明确维护者与权威来源——尤其是进度文档必须从实际工程状态（构建、审计回执）自动生成。</p>
+    </div>
+  </div>
+</section>
+
+
+<section class="act" id="act-3">
+  <div class="act-eyebrow"><span>ACT 03</span> 第三幕 · 第一次大转折：规模冲击</div>
+  <h2>为什么刚才这套朴素方法，很快就会彻底失效？</h2>
+  <p class="act-lead">一条 38 行的定理，一个人带一个 Agent 还能盯得住。现在把镜头拉远——看看一篇真实的前沿数学论文形式化工程，体量究竟有多大、有多麻烦。</p>
+
+  <div class="scale-wall" id="act-3-scale">
+    <div class="sw-header">
+      <div>
+        <span class="sw-badge">WEIL II 真实工程体量实测</span>
+        <h3>当你要交付的不是 38 行，而是整座冰山</h3>
+      </div>
+      <span class="sw-src">数据来源：WeilII 公开报告 <code>project-report.md</code> 与 <code>resources.tsv</code></span>
+    </div>
+
+    <div class="sw-grid">
+      <div class="sw-card sw-accent">
+        <div class="sw-num">46.59 亿</div>
+        <div class="sw-lbl">已记录模型 Token 总量</div>
+        <p>注意：这还仅仅是 <b>287 个</b>有正累计读数会话的账单——其余 503 个会话缺测，绝不能补零或盲目外推！</p>
+      </div>
+      <div class="sw-card">
+        <div class="sw-num">790 <span>个会话</span></div>
+        <div class="sw-lbl">可识别的 Agent 会话数</div>
+        <div class="cov-bar" title="287 / 790 ≈ 36.3% 有正累计读数"><i style="width:36.3%"></i></div>
+        <p>有读数 <b>287</b>（36.3%）· 缺记录 <b>503</b>（63.7%）。你打算逐个翻看这 790 段聊天记录吗？</p>
+      </div>
+      <div class="sw-card">
+        <div class="sw-num">297,335</div>
+        <div class="sw-lbl">主定理独立内核复验声明数</div>
+        <p>主定理 1.1 闭包 <b>295,247</b> 声明；Thm 2.4 为 <b>264,567</b>；Const 2.5 为 <b>264,638</b>。背后是 <b>388 个</b>本项目模块与 <b>7 个</b>独立交付目标。</p>
+      </div>
+      <div class="sw-card">
+        <div class="sw-num">9.02 GB <span>/ 67.76 GiB</span></div>
+        <div class="sw-lbl">证明导出体积 / NanoDa 峰值内存</div>
+        <p>总项目耗时 <b>37.8–41.4 小时</b>。仅仅把最终证明导出并用 16 线程外部内核复验，就吃掉近 68 GiB 内存。</p>
+      </div>
+    </div>
+
+    <div class="scale-shift">
+      <div class="ss-left">
+        <span>手写时代</span>
+        <b>~300 行 Lean / 天</b>
+        <small>人脑记进度、口头对接口</small>
+      </div>
+      <div class="ss-arrow">执行能力 ×1000 ⟹</div>
+      <div class="ss-right">
+        <span>多 Agent 时代</span>
+        <b>几十万行 / 天 · 790 会话 · 近 30 万声明</b>
+        <small>若管理粒度停留在旧时代，执行越强，工程越快失控！</small>
+      </div>
+    </div>
+  </div>
+
+  <div class="object-stage" id="act-3-experiments">
+    <div class="stage-bar">
+      <span class="stage-title">交互对象 03 · 三个现场失控实验（点击切换，看朴素工作区哪里先断）</span>
+    </div>
+    <div class="exp-tabs" role="tablist" aria-label="三个失控实验">
+      <button role="tab" aria-selected="true" data-exp="a"><span>实验 A</span><b>关掉当前会话</b></button>
+      <button role="tab" aria-selected="false" data-exp="b"><span>实验 B</span><b>换一个同学接手</b></button>
+      <button role="tab" aria-selected="false" data-exp="c"><span>实验 C</span><b>把规模放大十倍</b></button>
+    </div>
+
+    <div class="exp-body">
+      <div class="exp-panel" data-exp-panel="a">
+        <div class="exp-scene">
+          <div class="es-col">
+            <label>操作动作</label>
+            <p>直接关掉刚刚工作顺利的 Agent 终端，开一个全新会话继续做同一条定理。</p>
+            <label>立刻暴露的故障</label>
+            <ul>
+              <li>新会话重新花大量 Token 扫目录、翻论文；</li>
+              <li>重复尝试上一轮已经证伪的死胡同；</li>
+              <li>不知道哪些规格绝对禁止改动（甚至把难命题悄悄改弱以通过编译！）。</li>
+            </ul>
+          </div>
+          <div class="es-col es-out">
+            <label>逼出的工程抽象</label>
+            <h4>上下文工作集 · 状态持久化 · 角色交接</h4>
+            <p>失败记录不能只写「引理不适用」，必须落盘：<b>期望类型、实际类型、触发条件、已排除路线、禁改项</b>。压缩上下文之前，先写回最小反例。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="exp-panel" data-exp-panel="b" hidden>
+        <div class="exp-scene">
+          <div class="es-col">
+            <label>操作动作</label>
+            <p>让另一名同学在自己的工作区接着干：他怎么知道哪些定义已经稳定、哪些只是临时实验、哪条声明漏了原文前提？</p>
+            <label>Weil II 真实交接案例（2026-11-25 UTC）</label>
+            <p class="case-quote"><code>w002</code> 16:45 交付了适用于任意 lisse 层的通用截面引理；审阅者 <code>w005</code> 指出原文 2.5 承接了逐点权重假设。17:31 开修订单，17:46 交付新入口 <code>Construction25WithWeights.lean</code>：<b>保留通用引理用于复用，同时新增带 <code>_hw</code> 的论文验收入口</b>（<code>_hw</code> 不必传给底层通用证明）。</p>
+          </div>
+          <div class="es-col es-out">
+            <label>逼出的工程抽象</label>
+            <h4>版本管理 · 稳定接口契约 · 协作协议</h4>
+            <p>任务卡记改了什么、论文地图保原文量词、理论库留最弱前提的通用入口——三者更新时机不同，缺一不可。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="exp-panel" data-exp-panel="c" hidden>
+        <div class="exp-scene">
+          <div class="es-col">
+            <label>操作动作</label>
+            <p>同时启动 10 个（乃至 48 个）并行形式化任务，哪怕每个单任务成功率都很高。</p>
+            <label>立刻暴露的故障</label>
+            <ul>
+              <li>人类完全失去逐条阅读 Agent 回复、手工仲裁路线、手工合并冲突的能力；</li>
+              <li>多路候选同时请求修改同一个共享定义，互相踩踏；</li>
+              <li>没有预算上限与异常筛选，算力与 Token 悄无声息烧干。</li>
+            </ul>
+          </div>
+          <div class="es-col es-out">
+            <label>逼出的工程抽象</label>
+            <h4>动态调度 · 资源预算 · 异常驱动的可观测性</h4>
+            <p>常规成功沉入账本，人类注意力只留给<b>目标变更、共享接口冲突、无新信息的重复失败、预算临界与队列积压</b>。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <blockquote class="thesis-quote">
+      <p>「AI 正在降低代码实现的门槛，却没有消除需求分析、技术判断、质量管理和成本控制的重要性。」</p>
+      <strong>执行能力的增长，会制造出更多需要管理的工作。</strong>
+      <span>—— 于是，我们必须先停下来，重新看清自己到底在构建一个怎样的工程对象。</span>
+    </blockquote>
+  </div>
+</section>
+
+
+<section class="act" id="act-4">
+  <div class="act-eyebrow"><span>ACT 04</span> 第四幕 · 静态解剖</div>
+  <h2>关掉所有 Agent 后，形式化工程究竟长什么样？</h2>
+  <p class="act-lead">假设现在暂停所有模型、关掉调度器。打开仓库，我们维护的不是一堆零散的 <code>.lean</code> 文件，而是叠加在一起的三个静态视角：<b>物理对象</b>、<b>精化层次</b>、<b>七种关系图</b>，以及<b>两种公共库</b>。</p>
+
+  <div class="phys-strip">
+    <div class="ps-label">视角 1 · 物理结构（8 类持久化对象）</div>
+    <div class="phys-grid">
+      <div><b>原始资料</b><span>PDF / TeX / 引用 / 勘误</span></div>
+      <div><b>自然语言知识</b><span>蓝图 / 语义对应 / 设计决策</span></div>
+      <div><b>Lean 数学对象</b><span>定义 / 类型类 / 实例 / 命题 / 证明项</span></div>
+      <div><b>元编程设施</b><span>Tactic / Elaborator / Macro</span></div>
+      <div><b>工程对象</b><span>文件 / 模块 / Package / 分支</span></div>
+      <div><b>构建产物</b><span><code>.olean</code> / 目标文件 / 索引 / 缓存</span></div>
+      <div><b>验证证据</b><span>日志 / 公理报告 / 比较与内核回执</span></div>
+      <div><b>管理状态</b><span>任务 / 依赖 / 负责人 / 阻塞原因</span></div>
+    </div>
+  </div>
+
+  <div class="object-stage" id="act-4-lattice">
+    <div class="stage-bar">
+      <span class="stage-title">交互对象 04 · 精化层次（L₀ → L∞）叠加七种工程关系</span>
+      <span class="stage-tip">切换下方关系滤镜：同一张工程对象图上，不同问题走的是完全不同的边！</span>
+    </div>
+
+    <div class="lens-bar" role="tablist" aria-label="七种工程关系滤镜">
+      <button role="tab" aria-selected="true" data-rel="refine">精化关系</button>
+      <button role="tab" aria-selected="false" data-rel="math">数学依赖</button>
+      <button role="tab" aria-selected="false" data-rel="stmt">陈述依赖</button>
+      <button role="tab" aria-selected="false" data-rel="proof">证明依赖</button>
+      <button role="tab" aria-selected="false" data-rel="mod">模块导入</button>
+      <button role="tab" aria-selected="false" data-rel="sem">语义对应</button>
+      <button role="tab" aria-selected="false" data-rel="ver">版本与来源</button>
+    </div>
+
+    <div class="lattice-wrap">
+      <svg id="lattice-svg" viewBox="0 0 960 390" role="img" aria-label="从 L0 原文到 L∞ 形式化实现的多对多精化与关系图">
+        <defs>
+          <marker id="arr-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L9 5L0 9Z" fill="#7d9a96"/></marker>
+          <marker id="arr-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L9 5L0 9Z" fill="#e06733"/></marker>
+          <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L9 5L0 9Z" fill="#2cc29c"/></marker>
+        </defs>
+        <!-- Layer columns -->
+        <g class="lat-cols">
+          <rect x="14" y="16" width="166" height="324" rx="10"/>
+          <rect x="198" y="16" width="166" height="324" rx="10"/>
+          <rect x="382" y="16" width="236" height="324" rx="10"/>
+          <rect x="636" y="16" width="310" height="324" rx="10"/>
+          <text x="97" y="42">L₀ 原始数学世界</text>
+          <text x="281" y="42">L₁ 总体数学蓝图</text>
+          <text x="500" y="42">L₂ … Lₙ 逐层精化（多对多 · 异步深度）</text>
+          <text x="791" y="42">L∞ 可验证的形式化实现</text>
+        </g>
+
+        <!-- Relation edges (toggled by JS via data-rels) -->
+        <g class="lat-edges">
+          <!-- Refine edges (L0 -> L1 -> L2..Ln -> L∞) -->
+          <path class="le" data-rels="refine" d="M162 152 L212 118"/>
+          <path class="le" data-rels="refine" d="M162 174 L212 240"/>
+          <path class="le" data-rels="refine" d="M348 112 L402 96"/>
+          <path class="le" data-rels="refine" d="M348 128 L402 182"/>
+          <path class="le" data-rels="refine" d="M348 234 L402 198"/>
+          <path class="le" data-rels="refine" d="M348 250 L402 284"/>
+          <path class="le" data-rels="refine" d="M598 96 L654 94"/>
+          <path class="le" data-rels="refine" d="M598 182 L654 108"/>
+          <path class="le" data-rels="refine" d="M598 198 L654 196"/>
+          <path class="le" data-rels="refine" d="M598 284 L654 286"/>
+          <!-- Math dependency (paper narrative logic between concepts) -->
+          <path class="le le-dash" data-rels="math" d="M500 258 L500 220"/>
+          <path class="le le-dash" data-rels="math" d="M500 162 L500 126"/>
+          <path class="le le-dash" data-rels="math" d="M281 214 L281 148"/>
+          <!-- Statement dependency (types & defs upward from Theory/Conventions to Target statement) -->
+          <path class="le" data-rels="stmt" d="M750 168 L750 126"/>
+          <path class="le" data-rels="stmt" d="M598 272 C628 245 628 145 654 114"/>
+          <!-- Proof dependency (actual Lean proof term closure) -->
+          <path class="le" data-rels="proof" d="M830 168 L830 126"/>
+          <path class="le" data-rels="proof" d="M598 188 C625 188 625 102 654 102"/>
+          <!-- Module import (coarse file-level compilation graph along right margin) -->
+          <path class="le le-wide" data-rels="mod" d="M924 196 C948 164 948 130 924 98"/>
+          <path class="le le-wide" data-rels="mod" d="M790 168 L790 126"/>
+          <!-- Semantic correspondence (L0 <-> L∞ via dedicated clean bottom corridor) -->
+          <path class="le le-sem" data-rels="sem" d="M97 196 C97 368 622 368 654 116"/>
+          <path class="le le-sem" data-rels="sem" d="M97 196 C97 378 632 378 654 206"/>
+          <!-- Version / provenance (artifacts & receipts anchored to Theory + Paper) -->
+          <path class="le" data-rels="ver" d="M790 260 L790 226"/>
+          <path class="le" data-rels="ver" d="M924 288 C954 232 954 152 924 98"/>
+        </g>
+
+        <!-- Nodes -->
+        <g class="lat-nodes">
+          <g class="lnode" transform="translate(32,126)">
+            <rect width="130" height="70" rx="8"/><text x="65" y="28">Zhang 原文</text><text class="sub" x="65" y="48">PDF / 引用 / 背景</text>
+          </g>
+          <g class="lnode" transform="translate(214,88)">
+            <rect width="134" height="58" rx="8"/><text x="67" y="25">路线与主定理</text><text class="sub" x="67" y="44">Thm 1.1 / Prop 1.5</text>
+          </g>
+          <g class="lnode" transform="translate(214,214)">
+            <rect width="134" height="58" rx="8"/><text x="67" y="25">关键构造与路线</text><text class="sub" x="67" y="44">架构决定十万行成本</text>
+          </g>
+
+          <g class="lnode" transform="translate(404,70)">
+            <rect width="194" height="54" rx="8"/><text x="97" y="23">主目标子引理（L₂…）</text><text class="sub" x="97" y="42">张量幂 · 极限 · 误差 3/(2n)</text>
+          </g>
+          <g class="lnode lnode-shared" transform="translate(404,162)">
+            <rect width="194" height="56" rx="8"/><text x="97" y="23">共享中间设施</text><text class="sub" x="97" y="42">一般 lisse 截面 · Katz 比较</text>
+          </g>
+          <g class="lnode" transform="translate(404,258)">
+            <rect width="194" height="54" rx="8"/><text x="97" y="23">表示约定与显式前提</text><text class="sub" x="97" y="42">闭点权重 · 独立目标 2.4</text>
+          </g>
+
+          <g class="lnode lnode-end" transform="translate(656,70)">
+            <rect width="268" height="54" rx="8"/><text x="134" y="23">论文专有实现（Papers/）</text><text class="sub" x="134" y="42">388 模块 · 7 目标 · 语义映射</text>
+          </g>
+          <g class="lnode lnode-end" transform="translate(656,168)">
+            <rect width="268" height="56" rx="8"/><text x="134" y="23">公共理论库（Theory / Mathlib）</text><text class="sub" x="134" y="42">weil-conjectures 497f · Mathlib 56a0</text>
+          </g>
+          <g class="lnode lnode-ver" transform="translate(656,260)">
+            <rect width="268" height="56" rx="8"/><text x="134" y="23">构建产物与验证证据</text><text class="sub" x="134" y="42">.olean · 297k 追踪 · Comparator / NanoDa</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <div class="rel-explain" id="rel-explain" aria-live="polite">
+      <b id="rel-title">精化关系（多对多，非同步演进）</b>
+      <p id="rel-desc">一个大数学主张可以由多条 Lean 声明共同实现，多个原文引理也可能被一条更一般的 Lean 定理统一覆盖；且整个工程同时处于不同精化深度——不必同步从 Lᵢ 跨到 Lᵢ₊₁，路线替换后部分中间节点甚至不再需要实现。</p>
+      <div class="rel-compare" id="rel-dep-diagram" hidden>
+        <div class="rc-card rc-paper">
+          <div class="rc-head"><span>论文讲述中的数学依赖</span><small>按原文与注释直觉</small></div>
+          <svg viewBox="0 0 420 116" role="img" aria-label="论文中的线性依赖：Theorem 2.4 指向 Construction 2.5 指向 Proposition 1.5 指向 Theorem 1.1">
+            <defs><marker id="rc-a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L9 5L0 9Z" fill="#cf5224"/></marker></defs>
+            <g class="rc-n rc-n-hot" transform="translate(8,36)"><rect width="84" height="44" rx="7"/><text x="42" y="19">Thm 2.4</text><text class="rc-s" x="42" y="34">一般超平面</text></g>
+            <path class="rc-e rc-e-hot" d="M92 58 L114 58" marker-end="url(#rc-a1)"/>
+            <g class="rc-n" transform="translate(116,36)"><rect width="86" height="44" rx="7"/><text x="43" y="19">Const 2.5</text><text class="rc-s" x="43" y="34">注释提 2.4</text></g>
+            <path class="rc-e rc-e-hot" d="M202 58 L224 58" marker-end="url(#rc-a1)"/>
+            <g class="rc-n" transform="translate(226,36)"><rect width="84" height="44" rx="7"/><text x="42" y="19">Prop 1.5</text><text class="rc-s" x="42" y="34">外张量幂界</text></g>
+            <path class="rc-e rc-e-hot" d="M310 58 L330 58" marker-end="url(#rc-a1)"/>
+            <g class="rc-n rc-n-dark" transform="translate(332,36)"><rect width="80" height="44" rx="7"/><text x="40" y="19">Thm 1.1</text><text class="rc-s" x="40" y="34">主定理</text></g>
+            <text class="rc-note" x="210" y="104">直觉上看是一条单链：2.5 似乎必须等待 2.4</text>
+          </svg>
+        </div>
+        <div class="rc-card rc-lean">
+          <div class="rc-head"><span>真实 Lean 项目的证明依赖</span><small>80cf3549 实际追踪闭包</small></div>
+          <svg viewBox="0 0 460 116" role="img" aria-label="真实 Lean 项目的分叉依赖：Katz 比较分别通向 Theorem 2.4 与一般 lisse 截面，后者供 Construction 2.5 与 Proposition 1.5 使用，2.5 与 1.1 均不依赖 2.4">
+            <defs><marker id="rc-a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L9 5L0 9Z" fill="#0b6e5b"/></marker></defs>
+            <g class="rc-n rc-n-dark" transform="translate(6,36)"><rect width="78" height="44" rx="7"/><text x="39" y="19">Katz 比较</text><text class="rc-s" x="39" y="34">共享底层</text></g>
+            <!-- Top branch to 2.4 -->
+            <path class="rc-e rc-e-dim" d="M84 48 C102 48 102 24 118 24" marker-end="url(#rc-a2)"/>
+            <g class="rc-n" transform="translate(120,6)"><rect width="102" height="36" rx="7"/><text x="51" y="22">超平面零延拓消没</text></g>
+            <path class="rc-e rc-e-dim" d="M222 24 L250 24" marker-end="url(#rc-a2)"/>
+            <g class="rc-n rc-n-hot" transform="translate(252,6)"><rect width="92" height="36" rx="7"/><text x="46" y="16">Thm 2.4</text><text class="rc-s" x="46" y="30">独立交付目标</text></g>
+            <!-- Bottom branch to 2.5 & 1.5 -> 1.1 -->
+            <path class="rc-e rc-e-teal" d="M84 68 C102 68 102 82 118 82" marker-end="url(#rc-a2)"/>
+            <g class="rc-n rc-n-teal" transform="translate(120,62)"><rect width="102" height="40" rx="7"/><text x="51" y="18">一般 lisse 截面</text><text class="rc-s" x="51" y="33">经链式基本开集</text></g>
+            <path class="rc-e rc-e-teal" d="M222 72 L250 64" marker-end="url(#rc-a2)"/>
+            <path class="rc-e rc-e-teal" d="M222 90 L250 94" marker-end="url(#rc-a2)"/>
+            <g class="rc-n" transform="translate(252,48)"><rect width="78" height="28" rx="6"/><text x="39" y="18">Const 2.5</text></g>
+            <g class="rc-n" transform="translate(252,82)"><rect width="78" height="28" rx="6"/><text x="39" y="18">Prop 1.5</text></g>
+            <path class="rc-e rc-e-teal" d="M330 96 L360 96" marker-end="url(#rc-a2)"/>
+            <g class="rc-n rc-n-dark" transform="translate(362,78)"><rect width="90" height="34" rx="7"/><text x="45" y="21">Thm 1.1</text></g>
+            <text class="rc-note rc-note-teal" x="398" y="32">2.5 与 1.1 均</text>
+            <text class="rc-note rc-note-teal" x="398" y="46">不依赖 2.4！</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dual-libs" id="act-4-libs">
+    <div class="dl-head">
+      <span class="tag-pill">长期资产划分</span>
+      <h3>两种公共库：一篇论文做完了，绝不等于全部代码都该进理论基础库</h3>
+    </div>
+    <div class="dl-grid">
+      <div class="dl-card dl-theory">
+        <div class="dlc-top"><b>理论基础库</b><span>Mathlib / PaperLib</span></div>
+        <ul>
+          <li><b>组织单元</b>：数学概念与一般理论</li>
+          <li><b>质量标准</b>：一般性、最弱前提、可组合性、长期稳定</li>
+          <li><b>维护方式</b>：长期演进、接口迁移、严格审查</li>
+        </ul>
+      </div>
+      <div class="dl-flow">
+        <div><span>提供定义 / 定理 / 工具 ⟶</span></div>
+        <div><span>⟵ 发现缺失设施 / 多论文重复模式</span></div>
+        <div class="dlf-gate">独立理论建设 + 接口审计</div>
+      </div>
+      <div class="dl-card dl-paper">
+        <div class="dlc-top"><b>论文形式化库</b><span>Formal Papers / WeilII</span></div>
+        <ul>
+          <li><b>组织单元</b>：文献、定理编号与版本</li>
+          <li><b>质量标准</b>：忠实性、完整性、可复现性</li>
+          <li><b>维护方式</b>：允许保留论文专有表示，固定版本按需复验</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<section class="act" id="act-5">
+  <div class="act-eyebrow"><span>ACT 05</span> 第五幕 · 动态演化（核心交互大图）</div>
+  <h2>工作流如何推动这个工程演化？</h2>
+  <p class="act-lead">知道了工程静止时长什么样，现在让它动起来。把宏观的七阶段工程演化，与微观的单次 Agent 执行循环放在<b>同一张可缩放的图谱</b>里——点击「放大到微观」，看清每一条实战技巧究竟发生在系统的哪个位置。</p>
+
+  <div class="method-banner">
+    <div class="mb-kicker">工程方法论总纲</div>
+    <p class="mb-motto">自顶向下拆解，自底向上声明，从目标向下追索证明义务，按就绪条件并行尝试证明，自底向上确认依赖闭合。</p>
+    <div class="prop-chips">
+      <span><b>↓</b> 数学拆解（主目标→基建）</span>
+      <span><b>↑</b> 定义与声明（基建→主目标）</span>
+      <span><b>↓</b> 证明需求（必交项→引理）</span>
+      <span><b>∥</b> 并行试证（声明就绪即开工）</span>
+      <span><b>↑</b> 闭合确认（依赖→最终目标）</span>
+      <span><b>↖</b> 反向剪枝（目标→实际使用）</span>
+      <span><b>→</b> 接口影响（变更→所有下游）</span>
+    </div>
+  </div>
+
+  <!-- UNIFIED ZOOMABLE MACRO <-> MICRO WORKFLOW STUDIO -->
+  <div class="workflow-studio" id="workflow-studio" data-zoom="macro">
+    <div class="ws-topbar">
+      <div class="ws-breadcrumb">
+        <span class="ws-badge">交互对象 05 · 宏观 ↔ 微观一体工作流</span>
+        <div class="ws-minimap" aria-label="宏观阶段定位条">
+          <button data-wf-jump="A">A</button><i>›</i>
+          <button data-wf-jump="B">B</button><i>›</i>
+          <button data-wf-jump="C">C</button><i>›</i>
+          <button data-wf-jump="D">D</button><i>›</i>
+          <button data-wf-jump="E" class="mm-hot">E</button><i>›</i>
+          <button data-wf-jump="F">F</button><i>›</i>
+          <button data-wf-jump="G">G</button>
+        </div>
+      </div>
+      <div class="ws-zoom-ctrl" role="tablist" aria-label="缩放视图切换">
+        <button role="tab" aria-selected="true" data-zoom-btn="macro">宏观全景（A → G）</button>
+        <button role="tab" aria-selected="false" data-zoom-btn="micro-e">🔍 放大到微观：阶段 E 执行循环</button>
+        <button role="tab" aria-selected="false" data-zoom-btn="micro-c">🔍 放大到阶段 C：查库与适配</button>
+      </div>
+    </div>
+
+    <div class="ws-viewport">
+      <!-- LAYER 1: MACRO VIEW -->
+      <div class="ws-layer ws-macro" data-layer="macro">
+        <div class="macro-flow">
+          <button class="mf-node" data-stage="A" aria-pressed="false">
+            <span class="mf-id">阶段 A</span>
+            <b>项目初始化</b>
+            <small>8 项开工基线</small>
+          </button>
+          <span class="mf-arr">→</span>
+          <button class="mf-node" data-stage="B" aria-pressed="false">
+            <span class="mf-id">阶段 B</span>
+            <b>顶层设计</b>
+            <small>路线选型与基建评估</small>
+          </button>
+          <span class="mf-arr">→</span>
+          <div class="mf-zoomable">
+            <button class="mf-node" data-stage="C" aria-pressed="false">
+              <span class="mf-id">阶段 C</span>
+              <b>拆分与查库适配</b>
+              <small>复用 / 桥接 / 建库</small>
+            </button>
+            <button class="mf-lens-btn" data-zoom-btn="micro-c" title="放大查看阶段 C 查库决策树">🔍 放大查库流</button>
+          </div>
+          <span class="mf-arr">→</span>
+          <button class="mf-node" data-stage="D" aria-pressed="false">
+            <span class="mf-id">阶段 D</span>
+            <b>陈述与三重冻结</b>
+            <small>工具链 / 依赖 / 目标</small>
+          </button>
+          <span class="mf-arr">→</span>
+          <div class="mf-zoomable mf-hero-stage">
+            <button class="mf-node mf-node-e" data-stage="E" aria-pressed="true">
+              <span class="mf-id">阶段 E · 微观入口</span>
+              <b>任务执行与试证</b>
+              <small>隔离 · 工作集 · 编译 · 审计</small>
+            </button>
+            <button class="mf-lens-btn mf-lens-primary" data-zoom-btn="micro-e">🔍 点击放大进入微观循环</button>
+          </div>
+          <span class="mf-arr">→</span>
+          <button class="mf-node" data-stage="F" aria-pressed="false">
+            <span class="mf-id">阶段 F</span>
+            <b>动态重排与重构</b>
+            <small>剪枝 · 合并 · 子树替换</small>
+          </button>
+          <span class="mf-arr">→</span>
+          <button class="mf-node" data-stage="G" aria-pressed="false">
+            <span class="mf-id">阶段 G</span>
+            <b>三线验收与发布</b>
+            <small>论文库 / 理论库 / 复用</small>
+          </button>
+        </div>
+
+        <div class="macro-feedback">
+          <span>↺ 动态反馈闭环（阶段 F 会直接改写上游任务图，而非执行写死的静态 DAG）：</span>
+          <em>证明成功 → 更新实际依赖 &amp; 剪枝</em>
+          <em>重复失败 → 重切任务</em>
+          <em>缺基础理论 → 派生理论建设（回 B/C）</em>
+          <em>陈述有误 → 语义重审出新版本（回 D）</em>
+          <em>路线成本失控 → 节点子树替换（回 B）</em>
+        </div>
+
+        <div class="stage-inspector" id="macro-inspector" aria-live="polite">
+          <div class="si-panel" data-stage-panel="A" hidden>
+            <div class="si-head"><b>阶段 A · 项目初始化（八项必交说明）</b><span>产出：新成员可直接上手的项目宪法</span></div>
+            <div class="si-8">
+              <span><b>1. 原料准备</b>论文版本、TeX、勘误</span>
+              <span><b>2. 委托界定</b>必交结论与外部前提</span>
+              <span><b>3. 信任策略</b>公理、检查器与未完边界</span>
+              <span><b>4. 已有调查</b>Mathlib / 上游 / 历史尝试</span>
+              <span><b>5. 环境基线</b>工具链、依赖锁、缓存源</span>
+              <span><b>6. 架构设计</b>表示约定、模块边界</span>
+              <span><b>7. 协作安排</b>负责人、审阅人、写权限</span>
+              <span><b>8. 资源预算</b>时间、费用、并发与停点</span>
+            </div>
+          </div>
+          <div class="si-panel" data-stage-panel="B" hidden>
+            <div class="si-head"><b>阶段 B · 顶层设计</b><span>架构决策决定十万行级成本</span></div>
+            <p>确定主要数学目标与候选证明路线。关键在于提前评估每条路线会牵出多少缺失的基础理论——例如在 CFSG 或 Poincaré 级别工程中，一次正确的顶层路线选择节约的成本，远超任何局部 tactic 优化。此阶段可直接派生独立的理论建设项目。</p>
+          </div>
+          <div class="si-panel" data-stage-panel="C" hidden>
+            <div class="si-head"><b>阶段 C · 拆分依赖与查库适配</b><span>严格区分「查不到」与「不存在」</span></div>
+            <p>遇到需要的数学结果时，先在固定库版本中检索：能用则直接复用，表示不同则写最小桥接，确实缺失则权衡局部实现、独立建库还是改换证明路线。所有路线最终都必须经过<b>最小调用验证</b>。<button class="inline-zoom" data-zoom-btn="micro-c">放大查看查库决策树 🔍</button></p>
+          </div>
+          <div class="si-panel" data-stage-panel="D" hidden>
+            <div class="si-head"><b>阶段 D · 形式陈述与三重冻结</b><span>动态发展的公共库 + 可复现的单篇论文</span></div>
+            <div class="si-3">
+              <div><b>① 工具链基线</b><p>锁 <code>lean-toolchain</code>，确保编译环境完全可复现。</p></div>
+              <div><b>② 依赖快照</b><p>锁 <code>lake-manifest.json</code>，公共库可继续演进，本次执行绑定固定快照；升级是带回归检查的独立操作。</p></div>
+              <div><b>③ 数学目标</b><p>锁声明签名，防止执行者在试证时无意改弱或偷换命题。</p></div>
+            </div>
+          </div>
+          <div class="si-panel" data-stage-panel="E">
+            <div class="si-head"><b>阶段 E · 任务执行（宏观大图中的「微观执行舱」）</b><span>所有 Agent 实战技巧都在这里发生</span></div>
+            <p>当声明与冻结快照就绪，任务进入隔离工作区执行循环：构造工作集、试证、编译、读首错、分流提交或交回失败现场。上下文压缩、Prompt Caching、Worktree 隔离、编译加速、Stop Hook、角色交接——每一项经验都有精确的发生位置。<button class="inline-zoom" data-zoom-btn="micro-e">点击放大进入阶段 E 微观循环 🔍</button></p>
+          </div>
+          <div class="si-panel" data-stage-panel="F" hidden>
+            <div class="si-head"><b>阶段 F · 动态重排与工程重构（节点子树替换）</b><span>任务图本身在运行中被改写</span></div>
+            <p>我们并非预先知道整篇论文需要哪些引理。证明成功会刷新实际依赖并触发剪枝；发现等价实现就合并桥接；重复失败就重切任务；路线失控则保留父节点接口，用新子树替换整个旧分支——这直接决定了<b>只跑静态 DAG 的调度器无法满足自主形式化需求</b>。</p>
+          </div>
+          <div class="si-panel" data-stage-panel="G" hidden>
+            <div class="si-head"><b>阶段 G · 三线独立验收与双库发布</b><span>分别对三类读者负责</span></div>
+            <div class="si-3">
+              <div><b>论文主目标验收</b><p>证明是否闭合、公理是否合规、原文语义是否忠实 → 发布至论文形式化库。</p></div>
+              <div><b>理论基建验收</b><p>接口是否一般、是否引入不必要依赖、是否值得长期维护 → 发布至理论基础库。</p></div>
+              <div><b>复用关系验收</b><p>真实下游调用方能否在自己的环境中顺利消费这些新设施。</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LAYER 2: MICRO VIEW — STAGE E EXECUTION LOOP -->
+      <div class="ws-layer ws-micro" data-layer="micro-e" hidden>
+        <div class="micro-head">
+          <div>
+            <span class="mh-pill">已放大：宏观 阶段 E 内部结构</span>
+            <h4>单次任务执行与反馈循环 —— 每一条 Agent 工程经验的发生位置</h4>
+          </div>
+          <button class="btn-back-macro" data-zoom-btn="macro">← 缩小回宏观全景</button>
+        </div>
+
+        <div class="micro-loop">
+          <div class="ml-rail">
+            <div class="ml-step">
+              <span class="ms-num">E1</span>
+              <b>领取任务与冻结快照</b>
+              <p>绑定任务号、尝试号、工具链、依赖锁与冻结目标</p>
+            </div>
+            <span class="ml-arr">→</span>
+            <div class="ml-step">
+              <span class="ms-num">E2</span>
+              <b>建立隔离工作区</b>
+              <p>从冻结提交分出独立目录，避免并发候选互相踩踏</p>
+              <button class="eng-pin" data-pin="worktree" aria-pressed="true">📌 Worktree 隔离</button>
+            </div>
+            <span class="ml-arr">→</span>
+            <div class="ml-step">
+              <span class="ms-num">E3</span>
+              <b>拉取依赖、索引与缓存</b>
+              <p>核对输入指纹恢复 <code>.olean</code> 与声明索引</p>
+              <button class="eng-pin" data-pin="cache" aria-pressed="false">📌 缓存局域性</button>
+            </div>
+            <span class="ml-arr">→</span>
+            <div class="ml-step ml-loop-node">
+              <span class="ms-num">E4</span>
+              <b>构造模型工作集</b>
+              <p>装入目标、邻近声明、首错、已排除路线与禁改项</p>
+              <div class="pin-row">
+                <button class="eng-pin" data-pin="compact" aria-pressed="false">📌 上下文压缩</button>
+                <button class="eng-pin" data-pin="pcache" aria-pressed="false">📌 Prompt Caching</button>
+              </div>
+            </div>
+            <span class="ml-arr">→</span>
+            <div class="ml-step ml-loop-node">
+              <span class="ms-num">E5</span>
+              <b>形式化试证</b>
+              <p>模型生成证明步、调用检索或局部策略</p>
+            </div>
+            <span class="ml-arr">→</span>
+            <div class="ml-step ml-loop-node">
+              <span class="ms-num">E6</span>
+              <b>编译与获取反馈</b>
+              <p>Lean elaboration / Lake 编译，读取第一条精确诊断</p>
+              <button class="eng-pin" data-pin="compile" aria-pressed="false">📌 编译加速</button>
+            </div>
+          </div>
+
+          <div class="ml-gate">
+            <div class="mg-head">
+              <b>E7 · 本轮退出与分流判定</b>
+              <div class="pin-row">
+                <button class="eng-pin" data-pin="stophook" aria-pressed="false">📌 Stop Hook 退出判定</button>
+                <button class="eng-pin" data-pin="handoff" aria-pressed="false">📌 角色交接（Handoff）</button>
+              </div>
+            </div>
+            <div class="mg-branches">
+              <div class="mg-b mg-loop"><b>↺ 可继续（预算内）</b><span>把首错与新线索写回工作集，回到 E4 下一轮迭代</span></div>
+              <div class="mg-b mg-ok"><b>✓ 候选完成</b><span>提交补丁、命令与输入摘要 → <b>独立审计</b> → 回写宏观阶段 F</span></div>
+              <div class="mg-b mg-warn"><b>✕ 预算耗尽 / 无新信息</b><span>交回可复现失败现场与已排除路径 → 回宏观阶段 F 重调度</span></div>
+              <div class="mg-b mg-up"><b>⚠ 发现上游或规格问题</b><span>严禁私改目标！提交依赖/接口变更请求 → 回宏观阶段 D/F</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pin-inspector" id="pin-inspector" aria-live="polite">
+          <div class="pi-card" data-pin-panel="worktree">
+            <b>📌 Worktree 隔离（发生在 E2 建立工作区）</b>
+            <p>同一台机器上并发跑多个候选证明时，<code>git worktree</code> 为每次尝试分配独立磁盘工作区。即便两个 Agent 尝试完全不同的证明路线，也不会相互覆盖未提交的修改或污染构建状态。</p>
+          </div>
+          <div class="pi-card" data-pin-panel="cache" hidden>
+            <b>📌 缓存局域性（发生在 E3 拉取依赖与缓存）</b>
+            <p>每次冷编译 Mathlib + 上游库成本极高。只有当缓存键严格绑定工具链、依赖快照与编译参数，且在局域存储就近复用时，微循环才能在秒级/分钟级启动。</p>
+          </div>
+          <div class="pi-card" data-pin-panel="compact" hidden>
+            <b>📌 上下文压缩 Compaction（发生在 E4 维护工作集）</b>
+            <p>长对话会迅速塞满上下文并降低推理质量。压缩前必须把<b>禁改项、期望/实际类型差异、已证伪路径</b>落盘到外部文件，防止压缩保住了引理名字却丢掉了适用前提。</p>
+          </div>
+          <div class="pi-card" data-pin-panel="pcache" hidden>
+            <b>📌 Prompt Caching（发生在 E4 构造工作集）</b>
+            <p>多轮试证中，稳定的前缀（项目约定、目标签名、只读依赖接口）放在前部、易变的编译报错附在尾部，能成倍降低 46 亿级 Token 消耗中的重复输入费用与首字延迟。</p>
+          </div>
+          <div class="pi-card" data-pin-panel="compile" hidden>
+            <b>📌 编译加速（发生在 E6 编译反馈）</b>
+            <p>E4 → E5 → E6 是整个系统频率最高的内循环。编译延迟每缩短一半，单位预算内模型能完成的试错迭代就翻倍——但也要警惕单机并发编译互相拖垮（见第六幕）。</p>
+          </div>
+          <div class="pi-card" data-pin-panel="stophook" hidden>
+            <b>📌 Stop Hook 退出判定（发生在 E7 分流门）</b>
+            <p>不能单凭模型口头宣布「我证明完了」就退出。Stop Hook 在会话准备终止时强制触发校验：是否残留 <code>sorry</code>、是否触碰禁改文件、是否通过最小构建，避免虚假完成进入队列。</p>
+          </div>
+          <div class="pi-card" data-pin-panel="handoff" hidden>
+            <b>📌 角色交接 Handoff（发生在一次运行终止 ↔ 下一次运行开始之间）</b>
+            <p>当一次尝试因预算耗尽或需切换角色（证明者 → 审阅者）而结束时，交接物不是聊天记录，而是结构化的现场快照：冻结基线、补丁、第一条错误与明确下一步建议。</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- LAYER 3: MICRO VIEW — STAGE C RETRIEVAL & ADAPTATION -->
+      <div class="ws-layer ws-micro" data-layer="micro-c" hidden>
+        <div class="micro-head">
+          <div>
+            <span class="mh-pill">已放大：宏观 阶段 C 内部结构</span>
+            <h4>拆分依赖与查库适配决策树 —— 严格区分「查不到」与「不存在」</h4>
+          </div>
+          <button class="btn-back-macro" data-zoom-btn="macro">← 缩小回宏观全景</button>
+        </div>
+        <div class="c-flow">
+          <div class="cf-start"><b>需要一个数学结果</b><span>先写清期望类型、允许前提、当前表示与固定库版本</span></div>
+          <div class="cf-cols">
+            <div class="cf-branch cf-hit">
+              <div class="cfb-head">命中已有实现</div>
+              <div class="cfb-opt"><b>可直接复用</b><span>参数与实例对齐 → 直接调用并记录版本</span></div>
+              <div class="cfb-opt"><b>表示或接口不同</b><span>写适配与桥接引理，证明转换保性质</span></div>
+            </div>
+            <div class="cf-branch cf-miss">
+              <div class="cfb-head">暂未发现（先核查索引覆盖与术语差异！）</div>
+              <div class="cfb-opt"><b>论文专有</b><span>局部实现，留在 <code>Papers/</code>，不污染公共库</span></div>
+              <div class="cfb-opt"><b>具有复用价值</b><span>派生独立理论建设任务，走 <code>Theory/</code> 接口审计</span></div>
+              <div class="cfb-opt cf-reroute"><b>建设成本过高</b><span>回到宏观阶段 B 调整证明路线！</span></div>
+            </div>
+          </div>
+          <div class="cf-end"><b>必经关口：最小调用验证（Minimal Call Check）</b><span>在同版模块中把真实参数喂给候选，记录第一处无法统一的参数——区分缺实例、表示差异与数学缺口。</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REAL STORY #1: THEOREM 2.4 vs CONSTRUCTION 2.5 -->
+  <div class="story-box" id="story-1">
+    <div class="st-top">
+      <div>
+        <span class="st-tag">WEIL II 真实案例 01 · 依附于宏观阶段 F（动态调度与剪枝）</span>
+        <h3>Theorem 2.4 究竟是不是 Construction 2.5 的依赖？</h3>
+      </div>
+      <div class="st-switch" role="tablist" aria-label="切换计划依赖与实际闭包">
+        <button role="tab" aria-selected="true" data-s1="planned">① 原文与注释中的计划图</button>
+        <button role="tab" aria-selected="false" data-s1="actual">② Lean 成品追踪的实际图</button>
+      </div>
+    </div>
+
+    <div class="s1-body">
+      <div class="s1-view" data-s1-panel="planned">
+        <div class="s1-chain">
+          <div class="s1-n s1-n-block"><b>Theorem 2.4</b><span>一般超平面弱 Lefschetz</span></div>
+          <span class="s1-a">⟶ 注释写着 “Apply Theorem 2.4” ⟶</span>
+          <div class="s1-n"><b>Construction 2.5</b><span>链式截面构造</span></div>
+          <span class="s1-a">⟶</span>
+          <div class="s1-n"><b>Proposition 1.5</b><span>外张量幂权重界</span></div>
+          <span class="s1-a">⟶</span>
+          <div class="s1-n s1-n-main"><b>Theorem 1.1</b><span>主定理</span></div>
+        </div>
+        <p><code>Construction25.lean</code> 第 36 行的证明注释明确写着 “Apply Theorem 2.4 to this graph …”。如果调度器照着论文注释建硬依赖，Worker 就会卡在那里干等 2.4 完成——<b>应该让它继续等吗？</b> 点右上角切换到「实际图」看看真相。</p>
+      </div>
+
+      <div class="s1-view" data-s1-panel="actual" hidden>
+        <div class="s1-actual-grid">
+          <div class="s1-root"><b>Katz 比较定理</b><code>exists_denseOpen_isIso_hyperplaneCohomologyComparison</code></div>
+          <div class="s1-fork">
+            <div class="s1-branch">
+              <span>分支 A：</span>
+              <em>一般超平面零延拓消没</em> → <b>Theorem 2.4</b>
+              <small>传递闭包 264,567 声明 · 独立目标</small>
+            </div>
+            <div class="s1-branch s1-branch-hit">
+              <span>分支 B：</span>
+              <em>链式截面基本开集</em> → <em>一般 lisse 层截面构造</em> → <b>Construction 2.5</b> &amp; <b>Prop 1.5</b> → <b>Theorem 1.1</b>
+              <small>2.5 闭包 264,638 声明 · <b>不含一般 Theorem 2.4！</b>（1.1 闭包 295,247 声明亦不含 2.4）</small>
+            </div>
+          </div>
+        </div>
+        <div class="s1-table-wrap">
+          <table>
+            <thead><tr><th>已发布单根追踪（80cf3549）</th><th>可达声明数</th><th>含一般 Thm 2.4</th><th>含 Katz 比较</th><th>命中 96 个排除名</th></tr></thead>
+            <tbody>
+              <tr><td>Theorem 2.4</td><td>264,567</td><td>是</td><td>是</td><td>0</td></tr>
+              <tr><td>Construction 2.5</td><td>264,638</td><td><strong>否</strong></td><td>是</td><td>0</td></tr>
+              <tr><td>Theorem 1.1</td><td>295,247</td><td><strong>否</strong>（含 1.5 与通用构造）</td><td>是</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="s1-punch">
+        <div class="s1-q"><b>追问：</b>既然 Construction 2.5 和 Theorem 1.1 的实际证明都没用到 Theorem 2.4，那调度器是不是可以把 Theorem 2.4 直接剪枝删掉？</div>
+        <button class="btn-reveal" id="btn-s1-reveal">揭晓答案</button>
+        <div class="s1-ans" id="s1-ans" hidden>
+          <b>答案：不能！</b>因为项目委托清单本身包含 7 个独立交付目标，Theorem 2.4 是显式合同交付项。你可以<b>撤掉「2.5 等待 2.4」的调度阻塞边</b>，却不能删除 2.4 的交付责任——这就是<b>需求分析直接决定自动化调度与剪枝边界</b>的活教材。
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<section class="act" id="act-6">
+  <div class="act-eyebrow"><span>ACT 06</span> 第六幕 · 系统落地</div>
+  <h2>为了实现这些工作流，我们需要什么样的系统？</h2>
+  <p class="act-lead">直到现在，才轮到讨论外层 Harness 和工程基础设施。有了第五幕这份清晰的需求单，你终于可以按<b>职责</b>评估任何现有工具，而不是被新名词牵着走。</p>
+
+  <div class="object-stage" id="act-6-harness">
+    <div class="stage-bar">
+      <span class="stage-title">交互对象 06 · 外层调度 Harness 的 11 项职责 &amp; 架构倾向图谱</span>
+      <span class="stage-tip">点击不同调度 Harness，对比它的拓扑倾向、核心解决的问题，以及覆盖的职责区域</span>
+    </div>
+
+    <div class="topo-intro">
+      <b>没有「万能调度器」——每个外层 Harness 都有鲜明的拓扑设计倾向：</b>
+      <span><i>Lead-Worker</i>（主控会话直管）</span>
+      <span><i>Router-Worker</i>（只路由鉴权不写代码）</span>
+      <span><i>侧道 Coordinator-Leader-Worker</i>（监控/合并队列分离）</span>
+      <span><i>蜂群 + 看板 / 工单池</i>（去中心拉取认领）</span>
+      <span><i>依赖图驱动</i>（按数学前置自动解锁）</span>
+    </div>
+
+    <div class="tool-pills" role="tablist" aria-label="外层 Harness 工具映射">
+      <button role="tab" aria-selected="true" data-tool="all">全部 11 项职责</button>
+      <button role="tab" aria-selected="false" data-tool="sheaf">SHEAF</button>
+      <button role="tab" aria-selected="false" data-tool="superagent">dsh-superagent-prototype</button>
+      <button role="tab" aria-selected="false" data-tool="teams">Claude Agent Teams</button>
+      <button role="tab" aria-selected="false" data-tool="orca">Orca</button>
+      <button role="tab" aria-selected="false" data-tool="multica">Multica</button>
+      <button role="tab" aria-selected="false" data-tool="symphony">OpenAI Symphony</button>
+      <button role="tab" aria-selected="false" data-tool="gascity">Gas Town / Gas City</button>
+      <button role="tab" aria-selected="false" data-tool="paperclip">Paperclip</button>
+    </div>
+
+    <div class="tool-card" id="tool-card" aria-live="polite">
+      <div class="tc-top">
+        <span class="tc-topo" id="tc-topo">总览 · 11 项通用职责</span>
+        <b id="tc-name">按职责与拓扑选型，而不是被工具名牵着走</b>
+      </div>
+      <div class="tc-cols">
+        <div><label>主要解决什么问题</label><p id="tc-problem">把第五幕的工作流规则交给长期运行的程序执行，解决并发领取、状态持久化、预算止损与异常升级问题。</p></div>
+        <div><label>架构机制与替换底线</label><p id="tc-mech">外层 Harness 可以随生态演进随时替换；无论换哪一种拓扑，都必须接回底层的数学就绪条件、独立审计与证据账本。</p></div>
+      </div>
+    </div>
+
+    <div class="resp-grid" id="resp-grid">
+      <div class="rg-item" data-tools="teams,orca,gascity,paperclip"><b>01 身份管理</b><span>角色跨多次会话保持连续性与职责边界</span></div>
+      <div class="rg-item" data-tools="sheaf,superagent,teams,multica,symphony,gascity,paperclip"><b>02 任务管理</b><span>目标、依赖、阻塞、候选与交付承诺</span></div>
+      <div class="rg-item" data-tools="sheaf,superagent,teams,symphony,gascity,paperclip"><b>03 动态调度</b><span>按就绪条件、工单或路由规则派工</span></div>
+      <div class="rg-item" data-tools="superagent,orca,multica,symphony,gascity,paperclip"><b>04 执行路由</b><span>选模型、选 CLI、分配独立 Worktree/机器</span></div>
+      <div class="rg-item" data-tools="sheaf,superagent,orca,multica,symphony,gascity,paperclip"><b>05 状态持久化</b><span>进程死亡、断线或无状态重启后恢复</span></div>
+      <div class="rg-item" data-tools="sheaf,teams,gascity,paperclip"><b>06 信息管理</b><span>装配工作集、注入技能与检索历史记忆</span></div>
+      <div class="rg-item" data-tools="superagent,teams,orca,multica,gascity,paperclip"><b>07 通信机制</b><span>Agent 间交接、信箱与向人升级通知</span></div>
+      <div class="rg-item" data-tools="superagent,orca,multica,paperclip"><b>08 权限控制</b><span>Mandate 门控、目录隔离与审批拦截</span></div>
+      <div class="rg-item" data-tools="sheaf,gascity,paperclip"><b>09 预算熔断</b><span>限额、原子锁与无进展止损退出</span></div>
+      <div class="rg-item" data-tools="sheaf,superagent,symphony,gascity"><b>10 异常反馈</b><span>看门狗巡检、CI 自动修复与副作用核查</span></div>
+      <div class="rg-item" data-tools="superagent,orca,multica,paperclip"><b>11 人机交互</b><span>压低噪音，只把需拍板的决策送给人</span></div>
+    </div>
+  </div>
+
+  <div class="infra-12" id="act-6-infra">
+    <div class="i12-head">
+      <div>
+        <span class="tag-pill">即使有了外层 Harness，依然缺少的 12 项底座</span>
+        <h3>最值得长期自主建设的 3 项（金色高亮）：不随模型供应商变化而失效</h3>
+      </div>
+    </div>
+    <div class="i12-grid">
+      <div class="i12-item i12-core"><b>★ 声明索引与语义对应</b><span>定义、类型、引用、使用者 + 论文位置 ↔ Lean 声明双向映射</span></div>
+      <div class="i12-item i12-core"><b>★ 可重复、可追踪的构建与验证 CI</b><span>构建排队、并发控制、目标比较、公理审计、外部内核复验与回归</span></div>
+      <div class="i12-item i12-core"><b>★ 独立于 Harness 的任务与证据账本</b><span>版本快照、输入指纹、回执与事件关联——换编排器也不丢历史</span></div>
+      <div class="i12-item"><b>工程与版本管理</b><span>仓库、依赖快照、发布与回滚</span></div>
+      <div class="i12-item"><b>缓存与产物管理</b><span>生成、分发、来源校验与失效回收</span></div>
+      <div class="i12-item"><b>数学检索服务</b><span>自然语言、类型签名与相似对象查找</span></div>
+      <div class="i12-item"><b>多类依赖管理</b><span>陈述依赖、计划依赖与实际证明依赖</span></div>
+      <div class="i12-item"><b>公共库治理</b><span>提议、去重、泛化、评审、弃用</span></div>
+      <div class="i12-item"><b>可观测性</b><span>事件、指标、日志、跨进程追踪</span></div>
+      <div class="i12-item"><b>资源核算</b><span>Token、费用、CPU、缓存命中与返工</span></div>
+      <div class="i12-item"><b>故障恢复</b><span>快照、失败恢复、误提交影响分析</span></div>
+      <div class="i12-item"><b>算力准入与隔离</b><span>内存预留、并发槽位、容器/沙盒</span></div>
+    </div>
+  </div>
+
+  <!-- REAL STORY #2: 49.76x FASTER MYSTERY -->
+  <div class="story-box story-dark" id="story-2">
+    <div class="st-top">
+      <div>
+        <span class="st-tag">WEIL II 真实案例 02 · 呼应第一幕埋下的资源竞争炸弹</span>
+        <h3>同一份 2.5 传递依赖审计，换了一台 ECS 服务器，为什么快了 49.76 倍？</h3>
+      </div>
+      <button class="btn-reveal-hot" id="btn-s2-reveal">揭晓分段时钟（拆分排队 vs 执行）</button>
+    </div>
+
+    <div class="s2-bars" id="s2-bars" data-revealed="false">
+      <div class="s2-row">
+        <div class="s2-label"><b>WSL</b><span>本地工作站</span></div>
+        <div class="s2-track">
+          <div class="s2-total" style="width:100%"><span>从申请到审计结束：<b>7,535 秒</b></span></div>
+          <div class="s2-split">
+            <div class="s2-q" style="width:96.4%"><span>等待准入（排队）：<b>7,262 秒</b>（96.4%）</span></div>
+            <div class="s2-e" style="width:3.6%" title="实际执行 273 秒"></div>
+          </div>
+        </div>
+        <div class="s2-val"><b id="s2-wsl-exec">7,535s</b><small id="s2-wsl-sub">总耗时</small></div>
+      </div>
+
+      <div class="s2-row">
+        <div class="s2-label"><b>ECS</b><span>云端算力节点</span></div>
+        <div class="s2-track">
+          <div class="s2-total s2-total-ecs" style="width:4%"></div>
+          <div class="s2-split">
+            <div class="s2-q-ecs" style="width:0.5%"></div>
+            <div class="s2-e s2-e-ecs" style="width:2.6%"></div>
+          </div>
+          <span class="s2-ecs-note" id="s2-ecs-note">151.421 秒（仅 WSL 的 1 / 49.76！）</span>
+        </div>
+        <div class="s2-val"><b id="s2-ecs-exec">151.4s</b><small id="s2-ecs-sub">总耗时</small></div>
+      </div>
+    </div>
+
+    <div class="s2-verdict" id="s2-verdict" hidden>
+      <div class="s2v-nums">
+        <div><span>表象：总耗时比</span><strong>49.76 倍</strong><small>7,535 ÷ 151.421</small></div>
+        <div><span>真相：实际执行比</span><strong class="s2v-teal">仅 1.80 倍</strong><small>273 ÷ 151.42（差额 96% 是排队！）</small></div>
+      </div>
+      <div class="s2v-more">
+        <p><b>为什么排了两个小时？</b>项目报告还记录了另一处并发锁死：一个重型独立检查预留了 <b>16 GiB 内存</b>，导致当时等待的 <b>19 份交付、37 个模块</b>全部无法通过资源准入。</p>
+        <p><b>另一个断链教训（2026-11-26 UTC）：</b><code>w001</code> 改导入只用了 <b>602 秒</b>（05:12:47→05:22:49），交付后到 <code>done</code> 却隔了 <b>10,971 秒</b>（08:25:40）；而留存的 ECS 作业 <code>7367e219</code>（预留 16 GiB、882 次未获准轮询）中 <code>task</code> 字段竟为空，无法严密接回同一条时间线！</p>
+      </div>
+      <div class="s2-signals">
+        <span>必须预埋的 7 个基础信号：</span>
+        <code>任务申请时刻</code><code>资源获准时刻</code><code>开始执行时刻</code><code>执行完成时刻</code><code>审计通过时刻</code><code>发布可用时刻</code><code>等待/拒绝原因</code>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<section class="act" id="act-7">
+  <div class="act-eyebrow"><span>ACT 07</span> 第七幕 · 观测、干预与元认知</div>
+  <h2>隔着这么多层，人怎样保持对工程的掌控？</h2>
+  <p class="act-lead">你已经不可能通读 790 个会话。人在远离执行细节后，靠的是三件武器：<b>识破误导性指标的诊断直觉</b>、<b>拆解「完成」的独立验收阶梯</b>，以及<b>贯穿每一幕的元认知六问</b>。</p>
+
+  <div class="act7-duo">
+    <!-- Story 3A: Zero acceptance while CPU is idle -->
+    <div class="diag-card" id="story-3a">
+      <div class="dc-tag">WEIL II 真实案例 03A · 反直觉异常信号</div>
+      <h3>一小时 0 接收，CPU 却有一半时间空闲</h3>
+      <div class="win-compare">
+        <div class="wc-box wc-bad">
+          <div class="wc-t">07–08 UTC（异常窗口）</div>
+          <div class="wc-big">0 <span>份接收</span></div>
+          <ul>
+            <li>待处理积压：<b>25 份</b></li>
+            <li>最久已等待：<b>11,354 秒</b>（&gt; 3 小时）</li>
+            <li>CPU 空闲率中位数：<b>51.3%</b></li>
+          </ul>
+        </div>
+        <div class="wc-box wc-ok">
+          <div class="wc-t">12–13 UTC（对照窗口）</div>
+          <div class="wc-big">20 <span>份接收</span></div>
+          <ul>
+            <li>待处理积压：<b>6 份</b></li>
+            <li>最久已等待：<b>1,003 秒</b></li>
+            <li>CPU 空闲率中位数：<b>58.9%</b>（更空闲！）</li>
+          </ul>
+        </div>
+      </div>
+      <p class="dc-lesson"><b>为什么不能一看 CPU 空闲就加 Worker？</b> 12–13 时 CPU 更空，却吞吐了 20 份！正确排查动作：① 先对接收端原账排除采集漏报；② 抽 25 份中最老与最新各一件，追到第一对无法互证的交接事件；③ 区分投递故障、内存预留阻塞与回执写回失败；④ <b>调查、修复、复验分别授权</b>。</p>
+    </div>
+
+    <!-- Story 3B: What does Done mean? -->
+    <div class="diag-card" id="story-3b">
+      <div class="dc-tag">WEIL II 真实案例 03B · 「完成」到底是什么意思？</div>
+      <h3>为什么已经证明了，却还要等近两小时才算验收？</h3>
+      <p class="dc-intro">以主定理 Theorem 1.1 为例，从「模型写完」到「项目验收」之间隔着 8 个截然不同的状态：</p>
+      <ol class="done-ladder">
+        <li><b>写完代码</b><span>候选补丁生成，尚未构建</span></li>
+        <li><b>编译通过</b><span><code>lake build</code> 无报错（仍可能含 <code>sorry</code> 或自定义公理）</span></li>
+        <li><b>默认内核检查</b><span>Lean 默认内核核验（注意：1.1 最终 9 GB 导出上默认内核未完成）</span></li>
+        <li><b>Comparator 规格审计</b><span>对照独立审阅的数学规格 + 检查许可公理闭包</span></li>
+        <li><b>导出 9.02 GB 证明</b><span><code>lean4export</code> 生成最终 solution export</span></li>
+        <li><b>16 线程 NanoDa 独立复验</b><span>核验 <b>297,335</b> 声明（峰值 <b>67.76 GiB RSS</b>），0 类型错，UTC <code>06:43:52</code> 完成</span></li>
+        <li><b>指纹与语义复核</b><span>比对导出 SHA-256、96 排除清单与人工原文核对</span></li>
+        <li class="dl-final"><b>项目最终验收回执</b><span>确认验收口径与残余风险，UTC <code>08:32:32</code> 最终落章</span></li>
+      </ol>
+    </div>
+  </div>
+
+  <!-- METACOGNITION 6 QUESTIONS -->
+  <div class="object-stage" id="act-7-meta">
+    <div class="stage-bar">
+      <span class="stage-title">交互对象 07 · 贯穿每一幕的「元认知六问」与高阶委托范本</span>
+      <span class="stage-tip">每当引入一个新工具或新环节，都用这六个问题把它钉死</span>
+    </div>
+
+    <div class="meta-6">
+      <div class="m6-item"><span>01</span><b>目的</b><p>我希望这一部分为我解决什么具体问题？</p></div>
+      <div class="m6-item"><span>02</span><b>机制</b><p>它实际上通过什么代码/协议/数据流工作？</p></div>
+      <div class="m6-item"><span>03</span><b>边界</b><p>它依赖哪些假设，有哪些事情根本做不到？</p></div>
+      <div class="m6-item"><span>04</span><b>观测</b><p>我凭什么信号知道它正在按预期运行？</p></div>
+      <div class="m6-item"><span>05</span><b>干预</b><p>出现偏差时，我能发起怎样的只读调查与最小修复？</p></div>
+      <div class="m6-item"><span>06</span><b>退出</b><p>什么证据足以让我重新信任它，收回注意力？</p></div>
+    </div>
+
+    <div class="prompt-showcase">
+      <div class="ps-head">
+        <div>
+          <span class="st-tag">高阶委托范本 · 即使你不知道 Bug 在哪，也能设计调查流程交给 Agent</span>
+          <h4>示例：排查「为什么 Agent 没用上公共库里已有的引理？」</h4>
+        </div>
+        <button class="btn-copy-prompt" id="btn-copy-prompt">复制委托词</button>
+      </div>
+      <blockquote id="delegation-prompt">请只读调查最近十个已完成任务中新增的局部引理，判断其中是否存在可以从现有公共库获得的数学结果。<br><br>分别检验五种解释：<b>① 库中不存在、② 索引未覆盖、③ 检索未命中、④ 候选未送达工作集、⑤ 执行者未采用</b>。保留能区分这些解释的证据，并用已知正例检查调查方法自身的漏报风险。<br><br>若发现系统性问题，提出最小修改方案及对照实验，<b>暂时不要修改公共接口</b>；若无法区分原因，请说明下一步需要增加哪些观测探针。</blockquote>
+      <p class="ps-foot">人类不需要先猜中根因——你从对工程链路的清晰图像出发，把「定位问题的方法」委托出去，只拿回能改变下一步决策的证据。</p>
+    </div>
+  </div>
+</section>
+
+
+<section class="act act-epilogue" id="act-8">
+  <div class="act-eyebrow"><span>EPILOGUE · 08</span> 尾声 · 当模型再进化一代</div>
+  <h2>工作流都会很快过期，但你的工程理解不会</h2>
+  <p class="act-lead">随着模型能力的日新月异，今天我们围绕 Weil II 搭建的具体脚本、调度规则和脚手架，用不了多久就会被下一代模型淘汰。<b>但积累下来的工程认知与心智图像不会消失——模型永远不能替你理解这一切。</b></p>
+
+  <div class="fable-box" id="fable-case">
+    <div class="fb-head">
+      <div>
+        <span class="fb-badge">真实案例 · 2026 年 11 月</span>
+        <h3>Anthropic · Claude Fable 5.2：1,000 个 Agent 自主复现费马大定理（FLT in Lean）</h3>
+      </div>
+      <a class="fb-link" href="https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/" target="_blank" rel="noopener noreferrer">阅读原文博客 ↗</a>
+    </div>
+
+    <div class="fb-stats">
+      <div><b>1,000</b><span>自主协作 Agent（1 Lead + 999 Helpers）</span></div>
+      <div><b>28.7 小时</b><span>完全自主跑通（无人类中途干预）</span></div>
+      <div><b>1/3 Token · 1/7 长度</b><span>对比早期 Prove2Me + 人类团队 11 天方案</span></div>
+      <div><b>10 层 · 2,418 子任务</b><span>Langlands-Tunnell 难点自发长出的任务树</span></div>
+    </div>
+
+    <figure class="fable-fig" id="fable-fig1">
+      <figcaption>
+        <span>FIG. 1（架构重绘）</span>
+        <b>Claude Fable 5.2 · 1,000 Agent 极简协作架构与多层安全护栏</b>
+        <small>依 Anthropic 博客 <i>Safely scaling multi-agent teams with Claude Fable 5.2</i> 重绘，按「底座 / 模型自建 / 安全护栏」着色</small>
+      </figcaption>
+      <div class="ff-scroll">
+        <svg viewBox="0 0 960 392" role="img" aria-label="Claude Fable 5.2 千人 Agent 架构示意图：左侧 1000 个无外网 VM 沙盒（1 Lead + 999 Helpers），中间经实时分类器与受控 Gateway 通道及离线监控，右侧连接共享 PostgreSQL 数据库（含模型自建 5 张表）、Git 与自动化 Grader 合并门控以及 Claude API">
+          <defs>
+            <marker id="ff-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L9 5L0 9Z" fill="#0b6e5b"/></marker>
+            <marker id="ff-arr-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L9 5L0 9Z" fill="#cf5224"/></marker>
+            <marker id="ff-arr-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L9 5L0 9Z" fill="#5e7f7b"/></marker>
+          </defs>
+
+          <!-- Zone 1: Sandboxes -->
+          <rect class="ff-zone ff-zone-infra" x="14" y="14" width="292" height="364" rx="12"/>
+          <text class="ff-ztitle" x="160" y="38">1,000 × 无外网隔离 VM 沙盒</text>
+          <text class="ff-zsub" x="160" y="54">Isolated Sandboxes · Zero Internet Access</text>
+
+          <!-- Lead Agent -->
+          <rect class="ff-box ff-box-dark" x="30" y="68" width="260" height="114" rx="10"/>
+          <text class="ff-bt ff-bt-w" x="160" y="92">Lead Agent（× 1）</text>
+          <text class="ff-bs ff-bs-t" x="160" y="111">Shell · 文件编辑器 · 预构建 Lean / Mathlib</text>
+          <rect class="ff-pill-hot" x="44" y="124" width="232" height="44" rx="6"/>
+          <text class="ff-pt" x="160" y="142">前 10 分钟自建 5 张 SQL 表</text>
+          <text class="ff-ps" x="160" y="158">动态拆解蓝图 · 广播全局路线</text>
+
+          <!-- Helper Agents stacked -->
+          <rect class="ff-stack" x="42" y="212" width="254" height="148" rx="10"/>
+          <rect class="ff-stack" x="36" y="206" width="254" height="148" rx="10"/>
+          <rect class="ff-box ff-box-white" x="30" y="200" width="254" height="148" rx="10"/>
+          <text class="ff-bt" x="157" y="224">Helper Agents（× 999）</text>
+          <text class="ff-bs" x="157" y="242">每名独立沙盒 · 各自 Git 分支</text>
+          <text class="ff-bs" x="157" y="260">Shell · 编辑器 · Lean 工具链 / Mathlib</text>
+          <rect class="ff-pill-soft" x="44" y="276" width="226" height="58" rx="6"/>
+          <text class="ff-pt-dark" x="157" y="295">从 Postgres 认领子任务 → 写证明</text>
+          <text class="ff-ps-dark" x="157" y="313">写交接 notes · 提交 MR 到 main</text>
+          <text class="ff-ps-dark" x="157" y="328">Langlands-Tunnell 长出 10 层 / 2,418 节点</text>
+
+          <!-- Zone 2: Gateway & Safety -->
+          <rect class="ff-zone ff-zone-guard" x="342" y="14" width="248" height="364" rx="12"/>
+          <text class="ff-ztitle ff-ztitle-hot" x="466" y="38">受控管道 &amp; 多层安全护栏</text>
+          <text class="ff-zsub" x="466" y="54">Gateway + Real-time &amp; Offline Safety</text>
+
+          <!-- Classifier -->
+          <rect class="ff-box ff-box-guard" x="358" y="68" width="216" height="106" rx="10"/>
+          <text class="ff-bt ff-bt-hot" x="466" y="92">实时 LLM 分类器（Classifier）</text>
+          <text class="ff-bs" x="466" y="112">前置拦截并审查每一条</text>
+          <text class="ff-bs" x="466" y="128">Shell 命令与文件编辑（百万级）</text>
+          <text class="ff-bs-warn" x="466" y="152">命中越权 / 逃逸 → 阻断并暂停整队</text>
+
+          <!-- Gateway Pipe -->
+          <rect class="ff-box ff-box-teal" x="358" y="192" width="216" height="80" rx="10"/>
+          <text class="ff-bt ff-bt-w" x="466" y="216">受控 Gateway 通道</text>
+          <text class="ff-bs ff-bs-t" x="466" y="236">沙盒唯一对外受控管道</text>
+          <text class="ff-bs ff-bs-t" x="466" y="254">转发 API / 受限 SQL / Git 操作</text>
+
+          <!-- Offline Monitor -->
+          <rect class="ff-box ff-box-white" x="358" y="294" width="216" height="68" rx="10"/>
+          <text class="ff-bt ff-bt-hot" x="466" y="318">离线动作监控（Offline Monitor）</text>
+          <text class="ff-bs" x="466" y="338">异步审计 1,000 Agent 聚合行为日志</text>
+          <text class="ff-bs" x="466" y="353">防慢速异常与策略漂移</text>
+
+          <!-- Zone 3: Shared Infrastructure & Verification -->
+          <rect class="ff-zone ff-zone-infra" x="626" y="14" width="320" height="364" rx="12"/>
+          <text class="ff-ztitle" x="786" y="38">共享协调层、代码库与独立验收</text>
+          <text class="ff-zsub" x="786" y="54">Human-Provided Minimal Infrastructure</text>
+
+          <!-- PostgreSQL -->
+          <rect class="ff-box ff-box-white" x="642" y="68" width="288" height="136" rx="10"/>
+          <text class="ff-bt" x="786" y="90">共享 PostgreSQL 数据库</text>
+          <text class="ff-bs" x="786" y="106">千级并发事务 · 低权限角色 / 超时与写上限</text>
+          <rect class="ff-pill-hot" x="654" y="118" width="264" height="74" rx="8"/>
+          <text class="ff-pt" x="786" y="136">模型自己重建的 5 张协调表</text>
+          <text class="ff-sql" x="786" y="156">announce · assign · notes</text>
+          <text class="ff-sql" x="786" y="174">subtasks · landed</text>
+
+          <!-- Git + Grader -->
+          <rect class="ff-box ff-box-teal-soft" x="642" y="218" width="288" height="82" rx="10"/>
+          <text class="ff-bt" x="786" y="240">Git 主仓库 + 自动化 Grader</text>
+          <text class="ff-bs" x="786" y="259">接收各分支 MR → 独立 Lean 编译与类型检查</text>
+          <text class="ff-bs-ok" x="786" y="280">✓ 验证通过才允许合入 main（独立验收门）</text>
+
+          <!-- Claude API -->
+          <rect class="ff-box ff-box-dark" x="642" y="314" width="288" height="48" rx="10"/>
+          <text class="ff-bt ff-bt-w" x="786" y="336">Claude API（Fable 5.2 模型服务）</text>
+          <text class="ff-bs ff-bs-t" x="786" y="352">统一经 Gateway 鉴权与计量调用</text>
+
+          <!-- Arrows -->
+          <g fill="none" stroke-width="2">
+            <!-- Sandbox <-> Classifier -->
+            <path d="M292 121 L356 121" stroke="#cf5224" marker-end="url(#ff-arr-hot)" marker-start="url(#ff-arr-hot)"/>
+            <!-- Sandbox <-> Gateway -->
+            <path d="M286 232 L356 232" stroke="#0b6e5b" marker-end="url(#ff-arr-teal)" marker-start="url(#ff-arr-teal)"/>
+            <!-- Classifier -> Gateway -->
+            <path d="M466 174 L466 190" stroke="#cf5224" marker-end="url(#ff-arr-hot)"/>
+            <!-- Gateway -> Offline Monitor -->
+            <path d="M466 272 L466 292" stroke="#5e7f7b" stroke-dasharray="4 3" marker-end="url(#ff-arr-dim)"/>
+            <!-- Gateway <-> Postgres -->
+            <path d="M574 216 C606 216 606 136 640 136" stroke="#0b6e5b" marker-end="url(#ff-arr-teal)" marker-start="url(#ff-arr-teal)"/>
+            <!-- Gateway <-> Git + Grader -->
+            <path d="M574 236 C606 236 606 258 640 258" stroke="#0b6e5b" marker-end="url(#ff-arr-teal)" marker-start="url(#ff-arr-teal)"/>
+            <!-- Gateway <-> Claude API -->
+            <path d="M574 254 C608 254 608 338 640 338" stroke="#5e7f7b" marker-end="url(#ff-arr-dim)" marker-start="url(#ff-arr-dim)"/>
+          </g>
+        </svg>
+      </div>
+      <div class="ff-legend">
+        <span><i class="ffl-infra"></i> 人类与基础设施提供（沙盒 / 预构建 Lean / Gateway / Postgres / Git + Grader）</span>
+        <span><i class="ffl-model"></i> 模型自己重建与管理（5 张 SQL 协调表 + 10 层子任务树）</span>
+        <span><i class="ffl-guard"></i> 多层安全护栏（前置实时 Classifier + 离线 Monitor）</span>
+      </div>
+    </figure>
+
+    <p class="fb-lead">把刚才建立的「七幕工程坐标系」直接投影到 Fable 5.2 身上，你会立刻看穿什么是过期的皮囊，什么是永恒的骨架：</p>
+
+    <div class="fb-quad">
+      <div class="fq-card fq-gone">
+        <div class="fq-tag">① 被新模型替代 / 淘汰的</div>
+        <h4>重型专用脚手架与微观盯盘</h4>
+        <ul>
+          <li>专门为数学形式化定制的复杂协作框架（如早期的 <b>Prove2Me</b>）被直接舍弃；</li>
+          <li>大量写死在外部代码里的静态任务拆解、人工路由与逐轮微操不再必要；</li>
+          <li>更强模型用极简接口（Shell + Git + SQL）跑出了更短的证明与更低的输出消耗。</li>
+        </ul>
+      </div>
+
+      <div class="fq-card fq-rebuilt">
+        <div class="fq-tag">② 没有消失，而是被模型自己「重建」的工具</div>
+        <h4>任务图、队列与交接账本的必然重演</h4>
+        <ul>
+          <li>开跑后 <b>前 10 分钟</b>，Lead Agent 就在共享 PostgreSQL 里自己建了 5 张表：<code>announce</code>、<code>assign</code>、<code>notes</code>、<code>subtasks</code>、<code>landed</code>；</li>
+          <li>面对复杂定理，模型自己动态生长出深达 10 层、2,418 个节点的子任务树；</li>
+          <li><b>工程规律没有消失——只是搭建工具的主体从人变成了模型自己。</b></li>
+        </ul>
+      </div>
+
+      <div class="fq-card fq-human">
+        <div class="fq-tag">③ 依然必须由人类与基础设施提供的</div>
+        <h4>代码库、编译、数据库与安全边界</h4>
+        <ul>
+          <li><b>计算与隔离环境</b>：1,000 个无外网访问的独立 VM 沙盒；</li>
+          <li><b>数学构建底座</b>：预构建好的 Lean 工具链与 Mathlib；</li>
+          <li><b>代码库管理与独立验收</b>：Git 分支模型 + 合并到 <code>main</code> 时的自动化检查/评分器；</li>
+          <li><b>共享状态服务</b>：可供千级并发读写的 <b>PostgreSQL 数据库</b>；</li>
+          <li><b>多层安全护栏</b>：实时分类器逐条审查所有 Shell 命令与文件改动 + 离线动作监控。</li>
+        </ul>
+      </div>
+
+      <div class="fq-card fq-info">
+        <div class="fq-tag">④ 模型依然在有意识管理的核心信息</div>
+        <h4>与我们前七幕讲的完全同构</h4>
+        <ul>
+          <li><code>subtasks</code> — 目标精化树与未决依赖义务（第四、五幕）；</li>
+          <li><code>assign</code> — 任务认领、分工与避免并发冲突（第五、六幕）；</li>
+          <li><code>notes</code> — 跨会话试错现场、避坑经验与交接上下文（第三、五幕）；</li>
+          <li><code>landed</code> — 已验收、可供下游安全依赖的稳定成果（第四、七幕）；</li>
+          <li><code>announce</code> — 全局路线变更与关键信号广播（第六、七幕）。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="final-banner">
+    <div class="fin-kicker">带走这张心智地图</div>
+    <h3>工具会半年一换，但这三件事永远属于人</h3>
+    <div class="fin-three">
+      <div><span>01</span><b>交付什么</b><p>定义数学目标、范围与忠实性标准</p></div>
+      <div><span>02</span><b>凭什么接收</b><p>划定信任边界、独立验证与安全护栏</p></div>
+      <div><span>03</span><b>何时换路</b><p>在异常、僵局与架构拐点做出判断</p></div>
+    </div>
+    <p class="fin-last">模型可以比你更快地写完十万行 Lean，甚至自己搭出一套调度数据库；但只有当你脑子里装着整张工程地图，你才知道问题出在哪一层、该往哪放探针、以及什么时候该推倒重来。</p>
+  </div>
+</section>
+
+
+<section class="act act-refs" id="refs">
+  <div class="act-eyebrow"><span>APPENDIX</span> 公开证据与延伸入口</div>
+  <h2>原始仓库、复算口径与参考资料</h2>
+  <p class="act-lead">本页面所有正文、代码、图谱与数据均内置于单文件，可完全离线投屏。以下外链仅用于会后联网深查。</p>
+
+  <div class="refs-grid">
+    <div class="ref-card">
+      <h4>Weil II 公开工程与实测证据（2026-11 固定发布版）</h4>
+      <ul>
+        <li><a href="https://github.com/MouAoZ/WeilII-Formalization/tree/80cf3549dbe7366fcb4a341f50e9a4d948f57f5d" target="_blank" rel="noopener noreferrer">WeilII-Formalization 仓库（commit <code>80cf3549</code>）</a></li>
+        <li><a href="https://arxiv.org/abs/2611.30749v1" target="_blank" rel="noopener noreferrer">Dingxin Zhang, <i>On an Elementary Proof of Weil II</i> (arXiv:2611.30749v1)</a></li>
+        <li><a href="https://github.com/MouAoZ/WeilII-Formalization/blob/80cf3549dbe7366fcb4a341f50e9a4d948f57f5d/WeilII/Targets/AffineLineWeightBound.lean#L38-L75" target="_blank" rel="noopener noreferrer">主定理源码 <code>AffineLineWeightBound.lean</code> L38–75</a></li>
+        <li><a href="https://github.com/MouAoZ/WeilII-Formalization/blob/80cf3549dbe7366fcb4a341f50e9a4d948f57f5d/WeilII/Targets/Construction25.lean#L30-L77" target="_blank" rel="noopener noreferrer">Construction 2.5 注释与实际实现对比</a> · <a href="https://github.com/MouAoZ/WeilII-Formalization/blob/80cf3549dbe7366fcb4a341f50e9a4d948f57f5d/WeilII/Targets/ExternalTensorPowerWeightBound.lean#L72-L80" target="_blank" rel="noopener noreferrer">Prop 1.5 调用点</a></li>
+        <li><a href="https://github.com/MouAoZ/WeilII-Formalization/blob/80cf3549dbe7366fcb4a341f50e9a4d948f57f5d/docs/project-report.md" target="_blank" rel="noopener noreferrer">工程报告 <code>project-report.md</code></a> · <a href="https://github.com/MouAoZ/WeilII-Formalization/blob/80cf3549dbe7366fcb4a341f50e9a4d948f57f5d/docs/resources.tsv" target="_blank" rel="noopener noreferrer">资源台账 <code>resources.tsv</code></a></li>
+      </ul>
+    </div>
+    <div class="ref-card">
+      <h4>工具生态、验证内核与前瞻案例</h4>
+      <ul>
+        <li><a href="https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/" target="_blank" rel="noopener noreferrer">Anthropic · <i>Safely scaling multi-agent teams with Claude Fable 5.2</i></a></li>
+        <li><a href="https://github.com/frenzymath/SHEAF" target="_blank" rel="noopener noreferrer">SHEAF</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype" target="_blank" rel="noopener noreferrer">dsh-superagent-prototype</a> · <a href="https://github.com/orca-cli/orca" target="_blank" rel="noopener noreferrer">Orca</a> · <a href="https://github.com/multica-ai/multica" target="_blank" rel="noopener noreferrer">Multica</a> · <a href="https://github.com/openai/symphony" target="_blank" rel="noopener noreferrer">OpenAI Symphony</a> · <a href="https://github.com/gastownhall/gascity" target="_blank" rel="noopener noreferrer">Gas City</a> · <a href="https://github.com/paperclipai/paperclip" target="_blank" rel="noopener noreferrer">Paperclip</a></li>
+        <li><a href="https://lean-lang.org/doc/reference/latest/External-Kernels/" target="_blank" rel="noopener noreferrer">Lean External Kernels</a> · <a href="https://github.com/leanprover/comparator" target="_blank" rel="noopener noreferrer">Comparator</a> · <a href="https://github.com/robsimmons/nanoda_lib" target="_blank" rel="noopener noreferrer">NanoDa</a></li>
+        <li><a href="https://www.man7.org/linux/man-pages/man5/proc_pid_environ.5.html" target="_blank" rel="noopener noreferrer">Linux <code>proc_pid_environ(5)</code></a> · <a href="https://www.man7.org/linux/man-pages/man7/credentials.7.html" target="_blank" rel="noopener noreferrer"><code>credentials(7)</code></a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="refs-foot">
+    <span>版本基线：Lean 4.35.0 · Mathlib <code>56a00585</code> · weil-conjectures <code>497f33d9</code> · 冻结审计源 <code>1d2a35ca</code> · 公开版 <code>80cf3549</code></span>
+    <a href="#top">返回顶部 ↑</a>
+  </div>
+</section>
+
+</main>
+
+<dialog id="dlg-search" aria-label="搜索全文">
+  <div class="dlg-head"><b>搜索全文与核心对象</b><button class="dlg-x" aria-label="关闭">×</button></div>
+  <input type="search" id="search-input" autocomplete="off" placeholder="输入关键词：hpow / 46.59 / 2.4 / 49.76 / Worktree / Fable / PostgreSQL">
+  <div id="search-results"></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const root = document.documentElement;
+  let toastTimer = null;
+
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.textContent = ''; }, 2400);
+  }
+
+  async function copyText(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已复制：' + label);
+      return;
+    } catch {}
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    toast(ok ? '已复制：' + label : '浏览器未授权剪贴板，请手动选中复制');
+  }
+
+  /* 1. Coordinate System Tabs */
+  $$('[data-coord]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.coord;
+      $$('[data-coord]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('[data-coord-panel]').forEach(p => { p.hidden = p.dataset.coordPanel !== key; });
+    });
+  });
+
+  /* 2. Act 1 Workbench Nodes + Contention Slider */
+  $$('[data-wb]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.wb;
+      $$('[data-wb]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('[data-wb-panel]').forEach(p => { p.hidden = p.dataset.wbPanel !== key; });
+    });
+  });
+
+  const slider = $('#bomb-agents');
+  if (slider) {
+    const updateBomb = () => {
+      const n = Number(slider.value);
+      $('#bomb-agents-val').textContent = n;
+      $('#b-a').textContent = n;
+      $('#b-jobs').textContent = n * 6 * 8;
+    };
+    slider.addEventListener('input', updateBomb);
+    updateBomb();
+  }
+
+  /* 3. Act 2 Lean Code Expand All & Copy */
+  const leanBlocks = $$('.lean-block');
+  const toggleBtn = $('#btn-toggle-all-lean');
+  function syncLeanBtn() {
+    if (!toggleBtn) return;
+    const allOpen = leanBlocks.every(d => d.open);
+    toggleBtn.textContent = allOpen ? '全部收起翻译' : '全部展开逐句翻译';
+  }
+  leanBlocks.forEach(d => d.addEventListener('toggle', syncLeanBtn));
+  toggleBtn?.addEventListener('click', () => {
+    const targetOpen = !leanBlocks.every(d => d.open);
+    leanBlocks.forEach(d => { d.open = targetOpen; });
+    syncLeanBtn();
+  });
+  $('#btn-copy-lean')?.addEventListener('click', () => {
+    const lines = $$('.cline > span').map(s => s.textContent).join('\n');
+    copyText(lines, 'AffineLineWeightBound.lean L38–75');
+  });
+
+  /* 3b. Act 2 Directory Tree Switch (Schematic vs Real WeilII) */
+  $$('[data-dirtab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.dirtab;
+      $$('[data-dirtab]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('[data-dirtab-panel]').forEach(p => { p.hidden = p.dataset.dirtabPanel !== k; });
+    });
+  });
+
+  /* 4. Act 3 Failure Experiments */
+  $$('[data-exp]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.exp;
+      $$('[data-exp]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('[data-exp-panel]').forEach(p => { p.hidden = p.dataset.expPanel !== k; });
+    });
+  });
+
+  /* 5. Act 4 Static Engineering Relation Lenses */
+  const REL_INFO = {
+    refine: ['精化关系（多对多，非同步演进）', '一个大数学主张可以由多条 Lean 声明共同实现，多个原文引理也可能被一条更一般的 Lean 定理统一覆盖；且整个工程同时处于不同精化深度——路线替换后，部分中间节点甚至不再需要实现。'],
+    math: ['数学依赖（论文讲述的逻辑顺序）', '回答「数学上为什么可行」。例如论文注释写着 Construction 2.5 引用了一般 Theorem 2.4，但数学使用关系与最终 Lean 证明项未必重合！'],
+    stmt: ['陈述依赖（写出类型签名所需的前置）', '写出一条定理的类型声明需要哪些定义与结构。这是 SHEAF 等系统判定「能否先冻结声明、让下游并行开工」的依据。'],
+    proof: ['证明依赖（Lean 证明项实际引用的声明闭包）', '只有编译后追踪证明项才能拿到真实集合。在 Weil II 中，2.5 的实际证明闭包包含 264,638 个声明，绕开了 2.4 而直达 Katz 比较定理。'],
+    mod: ['模块导入（粗粒度的文件编译依赖）', '一个文件可能 import 了包含数千条声明的模块，实际证明只用了其中两条——这是缓存失效与增量编译放大的常见根源。'],
+    sem: ['语义对应（原文数学主张 ↔ Lean 声明）', '横跨 L₀ 与 L∞ 的桥梁。编译通过不等于忠实原文——例如「所有有限扩域上的点」对应「所有闭点」，必须靠人工审阅与双向推导锁定。'],
+    ver: ['版本与来源（可复现的输入指纹）', '把 Lean 声明、.olean 产物、追踪文件与独立内核回执钉死在具体的源码提交（80cf3549 / 1d2a35ca）、工具链（4.35.0）与依赖锁（497f33d9 / 56a00585）上。']
+  };
+  function setRel(rel) {
+    $$('[data-rel]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.rel === rel)));
+    $$('#lattice-svg .le').forEach(p => {
+      const list = (p.dataset.rels || '').split(' ');
+      p.classList.toggle('le-active', list.includes(rel));
+    });
+    const [t, d] = REL_INFO[rel] || REL_INFO.refine;
+    $('#rel-title').textContent = t;
+    $('#rel-desc').textContent = d;
+    const depDiag = $('#rel-dep-diagram');
+    if (depDiag) depDiag.hidden = !(rel === 'math' || rel === 'proof');
+  }
+  $$('[data-rel]').forEach(btn => btn.addEventListener('click', () => setRel(btn.dataset.rel)));
+  setRel('refine');
+
+  /* 6. Act 5 Unified Zoomable Macro <-> Micro Workflow Studio */
+  const studio = $('#workflow-studio');
+  function setWorkflowZoom(mode) {
+    if (!studio) return;
+    studio.dataset.zoom = mode;
+    $$('[data-zoom-btn]', studio).forEach(b => {
+      if (b.getAttribute('role') === 'tab') {
+        b.setAttribute('aria-selected', String(b.dataset.zoomBtn === mode));
+      }
+    });
+    $$('[data-layer]', studio).forEach(l => {
+      l.hidden = l.dataset.layer !== mode;
+    });
+    const mmMap = { macro: currentMacroStage, 'micro-e': 'E', 'micro-c': 'C' };
+    syncMinimap(mmMap[mode] || 'E');
+  }
+
+  let currentMacroStage = 'E';
+  function syncMinimap(stage) {
+    $$('[data-wf-jump]', studio).forEach(b => {
+      b.classList.toggle('mm-active', b.dataset.wfJump === stage);
+    });
+  }
+  function selectMacroStage(stage) {
+    currentMacroStage = stage;
+    $$('[data-stage]', studio).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.stage === stage)));
+    $$('[data-stage-panel]', studio).forEach(p => { p.hidden = p.dataset.stagePanel !== stage; });
+    syncMinimap(stage);
+  }
+
+  $$('[data-zoom-btn]', studio).forEach(btn => {
+    btn.addEventListener('click', () => setWorkflowZoom(btn.dataset.zoomBtn));
+  });
+  $$('[data-stage]', studio).forEach(btn => {
+    btn.addEventListener('click', () => selectMacroStage(btn.dataset.stage));
+    btn.addEventListener('dblclick', () => {
+      if (btn.dataset.stage === 'E') setWorkflowZoom('micro-e');
+      else if (btn.dataset.stage === 'C') setWorkflowZoom('micro-c');
+    });
+  });
+  $$('[data-wf-jump]', studio).forEach(btn => {
+    btn.addEventListener('click', () => {
+      const s = btn.dataset.wfJump;
+      selectMacroStage(s);
+      if (studio.dataset.zoom !== 'macro') setWorkflowZoom('macro');
+    });
+  });
+  selectMacroStage('E');
+
+  /* Micro Stage E Engineering Pins */
+  $$('[data-pin]', studio).forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.pin;
+      $$('[data-pin]', studio).forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      $$('[data-pin-panel]', studio).forEach(p => { p.hidden = p.dataset.pinPanel !== k; });
+    });
+  });
+
+  /* Story 1: Planned vs Actual Dependency + Punchline Reveal */
+  $$('[data-s1]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.s1;
+      $$('[data-s1]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('[data-s1-panel]').forEach(p => { p.hidden = p.dataset.s1Panel !== k; });
+    });
+  });
+  $('#btn-s1-reveal')?.addEventListener('click', e => {
+    const ans = $('#s1-ans');
+    ans.hidden = !ans.hidden;
+    e.currentTarget.textContent = ans.hidden ? '揭晓答案' : '收起答案';
+  });
+
+  /* 7. Act 6 Harness Tool Highlighter */
+  const TOOL_PROFILES = {
+    all: [
+      '总览 · 11 项通用职责',
+      '按职责与拓扑选型，而不是被工具名牵着走',
+      '把第五幕的工作流规则交给长期运行的程序执行，解决并发领取、状态持久化、预算止损与异常升级问题。',
+      '外层 Harness 可以随生态演进随时替换；无论换哪一种拓扑，都必须接回底层的数学就绪条件、独立审计与证据账本。'
+    ],
+    sheaf: [
+      '依赖图驱动 · 认领池结构（Lean 专用）',
+      'SHEAF（frenzymath/SHEAF）',
+      '解决数学形式化中「声明前置 vs 证明前置」的动态就绪计算——避免人工静态拆单，也避免 Worker 死等无关引理。',
+      '无重型中心领导，靠声明依赖图自动解锁可领取任务；每次交付后重算就绪集合，并自带预算与异常反馈机制。'
+    ],
+    superagent: [
+      'Router → Worker 授权路由结构',
+      'dsh-superagent-prototype（deepseek-ai）',
+      '把「人类注意力」当成最稀缺资源：解决仓库级主动 Agent 容易越权乱改、状态不一致或频繁弹窗骚扰人的问题。',
+      '中央 Router 绝不自己写代码，只解析事件、按 Mandate 数据规则校验授权并记录事务性副作用表，再派发隔离 Worker；仅在触及权限/安全阈值时升级给人。'
+    ],
+    teams: [
+      'Lead → Worker 团队直管结构',
+      'Claude Code Agent Teams',
+      '解决强耦合任务需要边做边动态拆解、且不同专长子角色需要直接对话配合的问题。',
+      '由一个高能力 Lead 会话统筹并派生多名专职 Teammate，各占独立 Worktree，围绕共享任务清单（tasks）协作并支持队友间直接发消息。'
+    ],
+    orca: [
+      '侧道控制面 · 多 Worktree 并行监督',
+      'Orca（orca-cli/orca）',
+      '解决开发者本地/远端同时盯多个异构 CLI Agent（Claude / Codex / Gemini）时工作区互相踩踏与终端失控的问题。',
+      '侧道桌面/CLI 控制面统一管理隔离 Git Worktree、终端状态、任务 DAG 派工与跨 Agent 提问/交接，人类可随时介入任意子工作区。'
+    ],
+    multica: [
+      '纯蜂群 + 共享看板调度（Board-Driven）',
+      'Multica（multica-ai/multica）',
+      '解决多人研发团队同时混用 30+ 种不同 Coding Agent 时，进度不透明、并发失控与人机异步审阅断层的问题。',
+      '以团队共享 Issue 看板与后台守护进程为中心：人和 Agent 共用同一张任务板认领、限流并发、定时巡检并交接审阅。'
+    ],
+    symphony: [
+      '无中心工单拉取流水线（Tracker-Driven）',
+      'OpenAI Symphony（openai/symphony）',
+      '让人从「实时盯着对话窗口」退回到「管理工单」：把编码、跑 CI、修报错、提 PR 做成无人值守流水线。',
+      '基于 Elixir 守护进程持续轮询 Issue Tracker（如 Linear），自动领单、建隔离 Worktree、运行 Agent 直到 CI 全绿并交出带证据的 PR。'
+    ],
+    gascity: [
+      '侧道 Coordinator-Leader-Worker 工业工厂',
+      'Gas Town / Gas City（gastownhall）',
+      '解决 10–30+ 并发 Agent 长期自治运行时的上下文退化、僵尸进程卡死与大规模分支合并冲突。',
+      '重型工业角色分工：Mayor（协调）+ Polecats（隔离 Worker）+ Witness/Deacon（侧道看门狗监控恢复）+ Refinery（带验证门的合并队列），底层由 Git 持久化记忆 Beads 托底。'
+    ],
+    paperclip: [
+      '多层层级树（Org-Chart）+ 预算熔断',
+      'Paperclip（paperclipai/paperclip）',
+      '解决无状态 Agent「跨会话失忆」与大规模并行时 API 费用无上限失控的问题。',
+      '用公司组织架构树（CEO → 专员）管理目标与汇报线，通过心跳机制恢复上下文，并用原子执行锁、硬预算上限和审批门控兜底。'
+    ]
+  };
+  $$('[data-tool]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const t = btn.dataset.tool;
+      $$('[data-tool]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('#resp-grid .rg-item').forEach(item => {
+        if (t === 'all') {
+          item.classList.remove('rg-dim', 'rg-hit');
+        } else {
+          const hit = (item.dataset.tools || '').split(',').includes(t);
+          item.classList.toggle('rg-hit', hit);
+          item.classList.toggle('rg-dim', !hit);
+        }
+      });
+      const [topo, name, prob, mech] = TOOL_PROFILES[t] || TOOL_PROFILES.all;
+      $('#tc-topo').textContent = topo;
+      $('#tc-name').textContent = name;
+      $('#tc-problem').textContent = prob;
+      $('#tc-mech').textContent = mech;
+    });
+  });
+
+  /* Story 2: 49.76x Breakdown Reveal */
+  $('#btn-s2-reveal')?.addEventListener('click', e => {
+    const bars = $('#s2-bars');
+    const verdict = $('#s2-verdict');
+    const revealed = bars.dataset.revealed === 'true';
+    const next = !revealed;
+    bars.dataset.revealed = String(next);
+    verdict.hidden = !next;
+    e.currentTarget.textContent = next ? '恢复为仅看总耗时（49.76×）' : '揭晓分段时钟（拆分排队 vs 执行）';
+    $('#s2-wsl-exec').textContent = next ? '273s' : '7,535s';
+    $('#s2-wsl-sub').textContent = next ? '实际执行（排队 7,262s）' : '总耗时';
+    $('#s2-ecs-exec').textContent = next ? '151.4s' : '151.4s';
+    $('#s2-ecs-sub').textContent = next ? '实际执行（排队 0.001s）' : '总耗时';
+    $('#s2-ecs-note').textContent = next
+      ? '排队 0.001s · 实际执行 151.42s（仅为 WSL 执行的 1 / 1.80！）'
+      : '151.421 秒（仅 WSL 的 1 / 49.76！）';
+  });
+
+  /* 8. Act 7 Copy Delegation Prompt */
+  $('#btn-copy-prompt')?.addEventListener('click', () => {
+    copyText($('#delegation-prompt').innerText.trim(), '高阶调查委托范本');
+  });
+
+  /* 9. Top Bar Tools: Stage Mode, Fullscreen, Search, Scroll Spy & Keyboard */
+  const stageBtn = $('#btn-stage');
+  stageBtn?.addEventListener('click', () => {
+    const on = root.classList.toggle('stage-big');
+    stageBtn.setAttribute('aria-pressed', String(on));
+    toast(on ? '已开启投屏大字模式' : '已恢复标准字号');
+  });
+
+  $('#btn-full')?.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await root.requestFullscreen();
+    } catch {
+      toast('请使用浏览器自带全屏快捷键');
+    }
+  });
+
+  /* Search Index */
+  const searchDlg = $('#dlg-search');
+  const searchIn = $('#search-input');
+  const searchOut = $('#search-results');
+  const searchItems = [];
+  $$('main section.act').forEach(sec => {
+    const head = $('h2', sec)?.textContent || sec.id;
+    $$('h3, h4, details.lean-block, .story-box, .fable-box, .workflow-studio', sec).forEach((el, idx) => {
+      if (!el.id) el.id = `${sec.id}-item-${idx}`;
+      const label = el.matches('details.lean-block')
+        ? `${head} · Lean ${el.id.replace('lb-', 'L')} 代码与翻译`
+        : `${head} · ${(el.querySelector('h3,h4')?.textContent || el.textContent.slice(0, 26)).trim()}`;
+      searchItems.push({ id: el.id, label, text: el.textContent.replace(/\s+/g, ' ').trim() });
+    });
+  });
+
+  function renderSearch() {
+    const q = searchIn.value.trim().toLowerCase();
+    searchOut.replaceChildren();
+    if (!q) {
+      [
+        ['#act-2-code', '第二幕 · Theorem 1.1 代码向逐句翻译'],
+        ['#act-3-scale', '第三幕 · Weil II 46.59 亿 Token / 790 会话规模墙'],
+        ['#workflow-studio', '第五幕 · 宏观 ↔ 微观一体缩放工作流大图'],
+        ['#story-1', '第五幕 · 真实案例：2.4 到底是不是 2.5 的依赖？'],
+        ['#story-2', '第六幕 · 真实案例：换服务器为何快 49.76 倍？'],
+        ['#fable-case', '尾声 · Claude Fable 5.2（1,000 Agent 复现 FLT）']
+      ].forEach(([href, txt]) => {
+        const a = document.createElement('a');
+        a.href = href; a.textContent = txt;
+        a.onclick = () => searchDlg.close();
+        searchOut.appendChild(a);
+      });
+      return;
+    }
+    const hits = searchItems.filter(it => it.text.toLowerCase().includes(q) || it.label.toLowerCase().includes(q)).slice(0, 24);
+    if (!hits.length) {
+      searchOut.textContent = '无匹配项。试试：hpow、46.59、2.4、49.76、Worktree、Fable、PostgreSQL。';
+      return;
+    }
+    hits.forEach(it => {
+      const a = document.createElement('a');
+      a.href = '#' + it.id;
+      a.textContent = it.label;
+      const sm = document.createElement('small');
+      const pos = it.text.toLowerCase().indexOf(q);
+      if (pos >= 0) {
+        const mark = document.createElement('mark');
+        mark.textContent = it.text.slice(pos, pos + q.length);
+        sm.append(
+          (pos > 24 ? '…' : '') + it.text.slice(Math.max(0, pos - 24), pos),
+          mark,
+          it.text.slice(pos + q.length, pos + q.length + 52) + (pos + q.length + 52 < it.text.length ? '…' : '')
+        );
+      } else {
+        sm.textContent = it.text.slice(0, 72);
+      }
+      a.appendChild(sm);
+      a.onclick = () => {
+        searchDlg.close();
+        const target = document.getElementById(it.id);
+        if (target?.matches('details')) target.open = true;
+      };
+      searchOut.appendChild(a);
+    });
+  }
+
+  function openSearch() {
+    searchDlg.showModal();
+    searchIn.focus();
+    searchIn.select();
+    renderSearch();
+  }
+  $('#btn-search')?.addEventListener('click', openSearch);
+  searchIn?.addEventListener('input', renderSearch);
+  searchIn?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('#search-results a')?.click(); }
+  });
+  $$('dialog .dlg-x').forEach(x => x.addEventListener('click', () => x.closest('dialog').close()));
+  $$('dialog').forEach(d => d.addEventListener('click', e => {
+    const r = d.getBoundingClientRect();
+    if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+  }));
+
+  /* Scroll Spy + Act Keyboard Navigation */
+  const actIds = ['top', 'act-1', 'act-2', 'act-3', 'act-4', 'act-5', 'act-6', 'act-7', 'act-8', 'refs'];
+  const acts = $$('main > section.act');
+  let curActIdx = 0;
+
+  function onScroll() {
+    const maxScroll = Math.max(1, root.scrollHeight - innerHeight);
+    $('#scroll-progress').style.transform = `scaleX(${Math.max(0, Math.min(1, scrollY / maxScroll))})`;
+    let activeId = 'act-1';
+    for (let i = 0; i < acts.length; i++) {
+      if (acts[i].getBoundingClientRect().top <= innerHeight * 0.34) {
+        activeId = acts[i].id;
+        curActIdx = actIds.indexOf(activeId);
+      }
+    }
+    if (scrollY < 160) { curActIdx = 0; activeId = ''; }
+    $$('#act-pills a').forEach(a => {
+      if (a.getAttribute('href') === '#' + activeId) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
+    });
+  }
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.target.matches('input,textarea')) return;
+    const k = e.key.toLowerCase();
+    if (k === '/' || (k === 'k' && (e.metaKey || e.ctrlKey))) {
+      e.preventDefault(); openSearch(); return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (k === 'escape' && studio?.dataset.zoom !== 'macro' && !$('dialog[open]')) {
+      setWorkflowZoom('macro'); toast('已缩小回宏观全景'); return;
+    }
+    if ($('dialog[open]')) return;
+    if (k === 'arrowright') {
+      e.preventDefault();
+      const next = Math.min(actIds.length - 1, curActIdx + 1);
+      document.getElementById(actIds[next])?.scrollIntoView({ behavior: 'smooth' });
+    } else if (k === 'arrowleft') {
+      e.preventDefault();
+      const prev = Math.max(0, curActIdx - 1);
+      document.getElementById(actIds[prev])?.scrollIntoView({ behavior: 'smooth' });
+    } else if (k === 'f') {
+      $('#btn-full')?.click();
+    } else if (k === 'z') {
+      if (studio) {
+        const nextMode = studio.dataset.zoom === 'macro' ? 'micro-e' : 'macro';
+        setWorkflowZoom(nextMode);
+        studio.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  });
+})();
+
+</script>
+</body>
+</html>
